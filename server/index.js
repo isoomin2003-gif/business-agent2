@@ -21,20 +21,13 @@ import { OUTDOOR } from '../public/js/shared/places.js';
 
 const db = await initDb();
 const storage = await initStorage();
-// TEMP-CLEANUP (한 번 지운 뒤 다음 배포에서 삭제): 사용자가 지워 달라고 한 11/24의 게스트 5명 — 이름·만든 시각(분)이 모두 맞고,
-// 정식 계정이 아니고 일기·소원이 없는 게스트만. 한 번 지우면 다시 찾지 못하므로 다음 시작부터는 아무 일도 하지 않음
+// TEMP-CHECK (확인 뒤 다음 배포에서 삭제): 지워 달라고 한 게스트 5명이 남아 있는지 개수만 셈 (이름·정보는 내보내지 않음)
+let cleanupLeft = 0;
 {
   const db = (await import('./db.js')).getDb();
-  let n = 0;
   for (const [nick, at] of [['산책하는 고래25', '2026-11-24T09:16'], ['다정한 여우43', '2026-11-24T11:34'], ['수줍은 수달26', '2026-11-24T11:36'], ['졸린 토끼52', '2026-11-24T11:41'], ['하하하', '2026-11-24T13:19']]) {
-    const rows = await db.all("SELECT id FROM users WHERE account_key IS NULL AND nickname = ? AND created_at LIKE ?", [nick, `${at}%`]);
-    for (const u of rows) {
-      const used = await db.get('SELECT (SELECT COUNT(*) FROM diary_entries WHERE user_id = ?) AS d, (SELECT COUNT(*) FROM wishes WHERE user_id = ?) AS w', [u.id, u.id]);
-      if (Number(used.d) || Number(used.w)) continue;
-      await db.run('DELETE FROM users WHERE id = ?', [u.id]); n++;
-    }
+    cleanupLeft += Number((await db.get("SELECT COUNT(*) AS n FROM users WHERE account_key IS NULL AND nickname = ? AND created_at LIKE ?", [nick, `${at}%`])).n);
   }
-  if (n) console.log(`[cleanup] 요청받은 게스트 ${n}명 정리`);
 }
 const libCount = await loadLibrary(); // 신청되어 라디오에 추가된 곡
 console.log(`[radio] 추가된 곡 ${libCount}개 불러옴`);
@@ -189,7 +182,7 @@ app.get('/api/samples', (req, res) => res.json({ samples: Object.entries(SAMPLE_
 const STARTED_AT = new Date().toISOString();
 app.get('/healthz', (req, res) => res.json({
   ok: true, db: db.kind, storage: storage.kind, startedAt: STARTED_AT,
-  commit: (process.env.RENDER_GIT_COMMIT || '').slice(0, 7) || undefined,
+  commit: (process.env.RENDER_GIT_COMMIT || '').slice(0, 7) || undefined, cleanupLeft, // TEMP-CHECK
 }));
 
 app.use('/api', diaryRouter);
