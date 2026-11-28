@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import express from 'express';
-import { now } from './kst.js';
+import { now, kstDate } from './kst.js';
 import multer from 'multer';
 import { getDb, nowIso } from './db.js';
 import { getStorage } from './storage.js';
@@ -81,7 +81,7 @@ const entryJson = (r) => ({
 const ENTRY_SQL = 'SELECT d.*, v.mime AS media_mime FROM diary_entries d LEFT JOIN videos v ON v.id = d.video_id';
 
 export const diaryRouter = express.Router();
-diaryRouter.use(['/videos', '/diary'], requireUser);
+diaryRouter.use(['/videos', '/diary', '/books'], requireUser);
 
 // 사진·영상 업로드(개인 저장소). 저장 전 단계이므로 문장은 클라이언트에 그대로 남아 있습니다.
 diaryRouter.post('/videos', (req, res) => {
@@ -159,8 +159,9 @@ diaryRouter.put('/diary/day/:date', express.json(), wrap(async (req, res) => {
     await db.run('INSERT INTO diary_entries (id, user_id, entry_date, sentence, video_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
       [crypto.randomUUID(), req.user.id, date, sentence, videoId, t, t]);
   }
+  await ensureBookColor(req.user.id, date); // 그해 그달의 첫 일기면 그 달 책의 색을 정해 저장 (이미 있으면 그대로)
   const r = await db.get(`${ENTRY_SQL} WHERE d.user_id = ? AND d.entry_date = ?`, [req.user.id, date]);
-  // 같은 날 첨부만 바꾸면 created: false → 책장 색은 처음 쓴 한 번만
+  // 같은 날 첨부만 바꾸면 created: false
   res.json({ entry: entryJson(r), created: !prev });
 }));
 
@@ -172,6 +173,33 @@ diaryRouter.delete('/diary/entry/:id', wrap(async (req, res) => {
   await db.run('DELETE FROM diary_entries WHERE id = ? AND user_id = ?', [e.id, req.user.id]);
   await deleteVideoIfUnused(e.video_id, req.user.id);
   res.json({ ok: true });
+}));
+
+// ── 연도별 책장 ──
+/** 책 색: 그 달 자리의 기본 색 이름 (방 책장 그림의 1~12번째 책에 칠해 둔 색). 저장된 뒤에는 바뀌지 않음 */
+const defaultBookColor = (month) => `m${month}`;
+/** date('YYYY-MM-DD')의 연·월 책에 색이 없으면 정해 저장 */
+async function ensureBookColor(userId, date) {
+  const y = Number(date.slice(0, 4)), mo = Number(date.slice(5, 7));
+  await getDb().run('INSERT INTO book_colors (user_id, year, month, color, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING',
+    [userId, y, mo, defaultBookColor(mo), nowIso()]);
+}
+
+// 책장: 그해 기록이 있는 달의 책과 그 책의 저장된 색. year를 안 주면 올해(한국 시간)
+// 기존 일기는 처음 열 때 날짜에 맞춰 색을 연결해 둠 (이미 정해진 색은 그대로)
+diaryRouter.get('/books', wrap(async (req, res) => {
+  const db = getDb();
+  const thisYear = Number(kstDate(now()).slice(0, 4));
+  const year = /^\d{4}$/.test(String(req.query.year || '')) ? Number(req.query.year) : thisYear;
+  const months = await db.all(`SELECT substr(entry_date, 1, 4) AS y, substr(entry_date, 6, 2) AS m, COUNT(*) AS count FROM diary_entries
+    WHERE user_id = ? GROUP BY substr(entry_date, 1, 4), substr(entry_date, 6, 2)`, [req.user.id]);
+  for (const r of months) await ensureBookColor(req.user.id, `${r.y}-${r.m}-01`);
+  const colors = await db.all('SELECT year, month, color FROM book_colors WHERE user_id = ? AND year = ?', [req.user.id, year]);
+  const colorOf = new Map(colors.map((c) => [Number(c.month), c.color]));
+  const books = months.filter((r) => Number(r.y) === year).map((r) => ({ month: Number(r.m), count: Number(r.count), color: colorOf.get(Number(r.m)) || defaultBookColor(Number(r.m)) }))
+    .sort((a, b) => a.month - b.month);
+  const years = [...new Set([thisYear, ...months.map((r) => Number(r.y))])].sort((a, b) => a - b);
+  res.json({ year, thisYear, years, books });
 }));
 
 diaryRouter.get('/diary/months', wrap(async (req, res) => {

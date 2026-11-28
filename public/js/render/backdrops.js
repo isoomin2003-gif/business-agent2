@@ -20,9 +20,21 @@ const booksImg = new Image(); booksImg.src = `/img/scenes/room-books.png?v=${V}`
 let booksMeta = null;
 loads.push(booksImg.decode().catch(() => {}), fetch(`/img/scenes/room-books.json?v=${V}`).then((r) => r.json()).then((j) => { booksMeta = j; }).catch(() => {}));
 export const BOOK_SLOTS = () => booksMeta?.books.length || 0;
-/** months(1~12)에 해당하는 달의 책등에만 색 */
-export function drawColoredBooks(c, months) {
-  if (!booksMeta || !booksImg.complete || !months?.length) return;
+/** 책 12권의 자리 (320×180 좌표, 1월 → 12월) — 책장 창에서 책을 누르는 영역 */
+export function bookRects() {
+  if (!booksMeta) return [];
+  const [iw, ih] = booksMeta.image, kx = W / iw, ky = H / ih;
+  return booksMeta.books.map((b, i) => ({ month: i + 1, x: b.x * kx, y: b.y * ky, w: b.w * kx, h: b.h * ky }));
+}
+/** 책장 부분 (320×180 좌표) */
+export const SHELF_BOX = { x: 203, y: 32, w: 62, h: 92 };
+/**
+ * 기록이 있는 달의 책등에만 색. books: [1~12] 또는 [{ month, color }]
+ * color는 서버에 계정·연도·월마다 저장된 책 색('m11' = 11월 자리의 기본 색, 방 그림에 칠해 둔 분홍)
+ */
+export function drawColoredBooks(c, books) {
+  const months = (books || []).map((b) => (typeof b === 'number' ? b : b.month));
+  if (!booksMeta || !booksImg.complete || !months.length) return;
   const [iw, ih] = booksMeta.image, kx = W / iw, ky = H / ih;
   const smooth = c.imageSmoothingEnabled; c.imageSmoothingEnabled = true;
   for (const m of months) { const b = booksMeta.books[m - 1]; if (b) c.drawImage(booksImg, b.ax, 0, b.w, b.h, b.x * kx, b.y * ky, b.w * kx, b.h * ky); }

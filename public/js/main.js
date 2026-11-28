@@ -3,7 +3,6 @@ import * as net from './net.js';
 import { Stage, drawAvatarScaled } from './stage.js';
 import { SCALE, ready as backdropsReady } from './render/backdrops.js';
 import { PLACES, routeTo, pathDuration } from './shared/places.js';
-import { coloredMonths } from './shared/books.js';
 import { room } from './scenes/room.js';
 import { rooftop } from './scenes/rooftop.js';
 import { park, noteSlots } from './scenes/park.js';
@@ -301,10 +300,10 @@ async function enterRoom(from = 'door') {
   }
 }
 
-/** 방 책장: 책 12권 = 1~12월. 올해(한국 시간) 기록이 있는 달의 책만 색칠, 나머지는 회갈색 */
+/** 방 책장: 책 12권 = 1~12월. 방에는 늘 올해(한국 시간) 책장 — 기록이 있는 달의 책만 저장된 색으로, 나머지는 회갈색 */
 let bookMonths = [];
 async function loadBookMonths() {
-  try { const { months } = await api('/api/diary/months'); bookMonths = coloredMonths(months); } catch { /* */ }
+  try { const { books } = await api('/api/books'); bookMonths = books.map((b) => ({ month: b.month, color: b.color })); } catch { /* */ }
   return bookMonths;
 }
 async function refreshRoomBooks() {
@@ -545,7 +544,8 @@ function onStep(p) {
 // 디버그/자동 테스트용 읽기 전용 상태
 window.__haru = {
   get place() { return place; }, get mySid() { return mySid; }, get user() { return user; },
-  books: () => bookMonths, // 색칠된 책(1~12월)
+  books: () => bookMonths.map((b) => b.month), // 색칠된 책(1~12월)
+  bookColors: () => bookMonths.map((b) => `${b.month}:${b.color}`),
   entities: () => stage ? [...stage.entities.values()].map((e) => ({ id: e.id, nickname: e.nickname, avatar: e.avatar || null, seat: e.seat, me: e.me, bubble: e.bubble?.el.textContent || null, wish: !!e.wish, pos: stage.pos(e), points: e.points, startAt: e.startAt })) : [],
   radio: () => { const a = document.getElementById('radio-audio'); return { src: a.src, paused: a.paused, muted: a.muted, time: a.currentTime, state: radio.getState() }; },
   ambience: () => amb.isNightOn(),
