@@ -21,14 +21,6 @@ import { OUTDOOR } from '../public/js/shared/places.js';
 
 const db = await initDb();
 const storage = await initStorage();
-// TEMP-CHECK (확인 뒤 다음 배포에서 삭제): 지워 달라고 한 게스트 5명이 남아 있는지 개수만 셈 (이름·정보는 내보내지 않음)
-let cleanupLeft = 0;
-{
-  const db = (await import('./db.js')).getDb();
-  for (const [nick, at] of [['산책하는 고래25', '2026-11-24T09:16'], ['다정한 여우43', '2026-11-24T11:34'], ['수줍은 수달26', '2026-11-24T11:36'], ['졸린 토끼52', '2026-11-24T11:41'], ['하하하', '2026-11-24T13:19']]) {
-    cleanupLeft += Number((await db.get("SELECT COUNT(*) AS n FROM users WHERE account_key IS NULL AND nickname = ? AND created_at LIKE ?", [nick, `${at}%`])).n);
-  }
-}
 const libCount = await loadLibrary(); // 신청되어 라디오에 추가된 곡
 console.log(`[radio] 추가된 곡 ${libCount}개 불러옴`);
 
@@ -182,7 +174,7 @@ app.get('/api/samples', (req, res) => res.json({ samples: Object.entries(SAMPLE_
 const STARTED_AT = new Date().toISOString();
 app.get('/healthz', (req, res) => res.json({
   ok: true, db: db.kind, storage: storage.kind, startedAt: STARTED_AT,
-  commit: (process.env.RENDER_GIT_COMMIT || '').slice(0, 7) || undefined, cleanupLeft, // TEMP-CHECK
+  commit: (process.env.RENDER_GIT_COMMIT || '').slice(0, 7) || undefined,
 }));
 
 app.use('/api', diaryRouter);
