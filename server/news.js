@@ -81,7 +81,9 @@ const NOT_PHOTO = /(emoji|emojione|noto|twemoji|icon|logo|symbol|clip ?art|clipa
 const stripHtml = (h) => String(h || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 const firstHref = (h) => { const m = String(h || '').match(/href="([^"]+)"/); if (!m) return ''; const u = m[1]; return u.startsWith('//') ? `https:${u}` : u.startsWith('/') ? `https://commons.wikimedia.org${u}` : u; };
 const PICK_PROMPT = `[신문-사진] 너는 신문 사진 편집자야. 아래 장면에 쓸 사진을 후보 중에서 골라. 너는 사진을 직접 볼 수 없으니 파일 이름과 설명만 근거로 판단해.
-- 장면과 실제로 같은 곳·같은 모습이 찍힌 사진만 골라. 애매하거나 관련이 약하면 0.
+- 장면과 같은 모습이 찍힌 사진이 가장 좋아. 똑같은 장면이 없으면, 기사 주제를 독자가 한눈에 알아볼 수 있는 가까운 장면도 괜찮아.
+  (예: 장면이 '뚜껑을 막 딴 탄산음료 병에서 솟는 거품'이면 '잔 속에서 올라오는 탄산 거품' 사진도 좋음)
+- 기사 주제와 관련이 없거나, 이모지·아이콘·그림·로고처럼 실제 사진이 아니면 고르지 마. 고를 만한 게 없으면 0.
 - caption: 고른 사진의 설명에 실제로 적혀 있는 내용만으로, 사진에 보이는 것을 한 줄(30자 이내) 한국어로. 기사 내용을 덧붙이지 마.
 - 마지막 답은 JSON 하나만: {"choice":번호 또는 0,"caption":"..."}`;
 /** 공용에서 사진 후보 검색 → [{ title, url, page, width, height, desc, artist, artistUrl, license, licenseUrl }] */
@@ -96,10 +98,10 @@ async function commonsPhotos(query) {
   }).filter((c) => c.url && c.mime === 'image/jpeg' && c.width >= 1000 && c.width / c.height >= 1.3 && c.width / c.height <= 2.4
     && FREE_LICENSE.test(c.license) && !/fair use|non-free/i.test(c.license + c.usage) && !NOT_PHOTO.test(`${c.title} ${c.desc} ${c.cats}`));
 }
-/** 장면(scene)에 맞는 대표 사진 → { v: 3, url, page, caption, artist, artistUrl, license, licenseUrl, scene } | { v: 3, none: true } | null(연결 실패: 다음에 다시) */
+/** 장면(scene)에 맞는 대표 사진 → { v: 4, url, page, caption, artist, artistUrl, license, licenseUrl, scene } | { v: 4, none: true } | null(연결 실패: 다음에 다시) */
 export async function findScenePhoto(req) {
   const scene = line(req?.scene, 80), q1 = line(req?.query_en, 80), q2 = line(req?.query_en_alt, 60);
-  if (!scene || !q1) return { v: 3, none: true };
+  if (!scene || !q1) return { v: 4, none: true };
   let cands = [];
   // 공용 검색은 검색어의 모든 단어가 들어간 파일만 찾으므로, 긴 검색어에서 결과가 적으면 앞쪽 4단어 → 3단어 → 넓은 검색어로 넓혀 감
   const words = q1.split(/\s+/);
@@ -111,14 +113,15 @@ export async function findScenePhoto(req) {
     }
   } catch (e) { console.warn('[news] photo search failed:', e.message); return null; }
   cands = cands.slice(0, 12);
-  if (!cands.length) return { v: 3, none: true, scene };
+  if (!cands.length) return { v: 4, none: true, scene };
   const list = cands.map((c, i) => `[${i + 1}] ${c.title.replace(/^File:/, '')} — ${c.desc || '(설명 없음)'}${c.cats ? ` · 분류: ${c.cats}` : ''}`).join('\n');
-  const pick = await askJson(PICK_PROMPT, `장면: ${scene}\n\n후보:\n${list}`, { maxTokens: 600, temperature: 0.1, title: 'Haru Hanjang Newspaper' });
+  const topic = line(req?.topic, 140);
+  const pick = await askJson(PICK_PROMPT, `장면: ${scene}${topic ? `\n기사 주제: ${topic}` : ''}\n\n후보:\n${list}`, { maxTokens: 600, temperature: 0.1, title: 'Haru Hanjang Newspaper' });
   if (!pick.ok) return null;
   const n = Number(pick.json.choice);
-  if (!(n >= 1 && n <= cands.length)) return { v: 3, none: true, scene };
+  if (!(n >= 1 && n <= cands.length)) return { v: 4, none: true, scene };
   const c = cands[n - 1];
-  return { v: 3, kind: 'photo', url: c.url, page: c.page, caption: line(pick.json.caption, 40) || line(c.desc, 40), artist: c.artist || '위키미디어 공용', artistUrl: c.artistUrl || c.page, license: c.license, licenseUrl: c.licenseUrl || c.page, scene };
+  return { v: 4, kind: 'photo', url: c.url, page: c.page, caption: line(pick.json.caption, 40) || line(c.desc, 40), artist: c.artist || '위키미디어 공용', artistUrl: c.artistUrl || c.page, license: c.license, licenseUrl: c.licenseUrl || c.page, scene };
 }
 
 /** 사용자 대화 원문이 검색어에 그대로 들어가지 않게 (8자 이상 겹치면 버림) */
@@ -169,7 +172,7 @@ export async function draftIssue(turns, nickname) {
   if (!title || !body || !used.length) return { status: 'skipped', skip_reason: 'no_grounded_article', queries };
   // 4) 대표 사진: 본문에서 정리한 장면으로 검색해 맞는 사진만 (못 찾으면 이미지 없이 발행, 연결 실패면 나중에 예전 호 채우기에서 다시)
   const im = art.json.image || {};
-  const image = await findScenePhoto({ ...im, query_en: cleanQuery(im.query_en, answers, nickname), query_en_alt: cleanQuery(im.query_en_alt, answers, nickname) });
+  const image = await findScenePhoto({ ...im, topic: `${title} — ${summary}`, query_en: cleanQuery(im.query_en, answers, nickname), query_en_alt: cleanQuery(im.query_en_alt, answers, nickname) });
   return { status: 'published', title, summary, body, reason, question, queries, image, sources: [...new Set(used)].map((n) => ({ title: sources[n - 1].title, url: sources[n - 1].url })) };
 }
 
@@ -234,7 +237,7 @@ async function fillIssue(row) {
   }
   let image = row.image;
   if (image == null) {
-    const found = await findScenePhoto(im);
+    const found = await findScenePhoto({ ...im, topic: `${row.title} — ${summary || ''}` });
     if (!found) { if (summary !== row.summary) await db.run('UPDATE newspapers SET summary = ? WHERE id = ?', [summary, row.id]); return 'retry'; }
     image = JSON.stringify(found);
   }
@@ -243,7 +246,7 @@ async function fillIssue(row) {
 }
 /** 예전 방식으로 고른 대표 이미지(출처 문서 안의 그림: 이모지 등이 섞일 수 있었음)는 비워 새 방식으로 다시 고름 */
 async function resetOldImages() {
-  await getDb().run("UPDATE newspapers SET image = NULL WHERE status = 'published' AND image IS NOT NULL AND image NOT LIKE '%\"v\":3%'");
+  await getDb().run("UPDATE newspapers SET image = NULL WHERE status = 'published' AND image IS NOT NULL AND ((image NOT LIKE '%\"v\":3%' AND image NOT LIKE '%\"v\":4%') OR (image LIKE '%\"none\":true%' AND image NOT LIKE '%\"v\":4%'))");
 }
 let filling = null;
 /** 요약이나 이미지가 비어 있는 발행된 호들을 채움 (한 번에 한 작업, 위키미디어 요청이 몰리지 않게 천천히) */

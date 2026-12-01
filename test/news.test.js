@@ -109,7 +109,7 @@ test('발행: 일요일 17:59에는 안 보이고 18:00부터 보임, 출처·�
   assert.ok(art.body.split('\n\n').length >= 2);
   assert.match(art.reason, /월요일/); // 11/23(월) 대화
   // 대표 사진: 본문 장면으로 검색 → 이모지·세로·저해상도·공정 이용·관련 없는 사진은 빼고 장면과 맞는 사진, 캡션은 그 사진에 보이는 것
-  assert.equal(art.image.v, 3);
+  assert.equal(art.image.v, 4);
   assert.match(art.image.page, /Shopping_street_at_dusk|Shopping%20street%20at%20dusk/);
   assert.equal(art.image.caption, '해 질 녘 간판에 불이 켜진 상가 거리');
   assert.equal(art.image.artist, 'Street Shooter'); assert.match(art.image.artistUrl, /^https:\/\/commons\.wikimedia\.org\/wiki\/User:/);
