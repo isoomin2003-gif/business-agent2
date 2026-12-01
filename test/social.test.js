@@ -14,7 +14,7 @@ let proc;
 const sockets = [];
 before(async () => {
   proc = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', 'server/index.js'], {
-    env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, ADMIN_KEY: 'k', ALLOW_TEST_CLOCK: '1', OPENROUTER_API_KEY: '', DATABASE_URL: '', SUPABASE_URL: '', SUPABASE_SECRET_KEY: '', PRESENCE_GRACE_MS: '100' },
+    env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, ADMIN_KEY: 'k', ALLOW_TEST_CLOCK: '1', OPENROUTER_API_KEY: '', DATABASE_URL: process.env.TEST_DATABASE_URL || '', SUPABASE_URL: '', SUPABASE_SECRET_KEY: '', PRESENCE_GRACE_MS: '100' }, // TEST_DATABASE_URL을 주면 PostgreSQL로
     stdio: ['ignore', 'ignore', 'inherit'],
   });
   for (let i = 0; i < 80; i++) { try { await fetch(`${BASE}/healthz`); return; } catch { await new Promise((r) => setTimeout(r, 100)); } }
