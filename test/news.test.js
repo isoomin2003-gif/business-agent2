@@ -197,7 +197,10 @@ test('가판대 빨간 숫자 = 그달의 안 읽은 호: 첫 호 2→1, 같은 
   assert.equal(unread(await list()), 1);
   await g.call(`/api/news/${first.id}/read`, 'POST'); // 같은 호를 다시 열어도
   assert.equal(unread(await list()), 1);
+  assert.equal((await g.call('/api/news/unread')).body.unread, 1); // 방 벽 포스트잇: 하나 남음 → 빨강
   await g.call(`/api/news/${second.id}/read`, 'POST');
+  assert.equal((await g.call('/api/news/unread')).body.unread, 0); // 모두 읽음 → 회색
+  assert.equal((await other.call('/api/news/unread')).body.unread, 0); // 남의 호는 세지 않음
   l = await list();
   assert.equal(unread(l), 0); assert.equal((await g.news()).body.unread, 0);
 });

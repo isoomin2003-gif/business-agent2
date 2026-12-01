@@ -336,6 +336,13 @@ newsRouter.get('/news', wrap(async (req, res) => {
   res.json({ months, total: rows.length, unread: rows.length - rows.filter((r) => read.has(r.id)).length, printing: waiting });
 }));
 
+// 방 벽 포스트잇용: 발행된 호 중 이 계정이 아직 읽지 않은 수 (가볍게 개수만 — 새 호 만들기는 가판대를 열 때)
+newsRouter.get('/news/unread', wrap(async (req, res) => {
+  const r = await getDb().get(`SELECT COUNT(*) AS n FROM newspapers p WHERE p.user_id = ? AND p.status = 'published' AND p.publish_at <= ?
+    AND NOT EXISTS (SELECT 1 FROM news_reads r WHERE r.user_id = p.user_id AND r.newspaper_id = p.id)`, [req.user.id, new Date(now()).toISOString()]);
+  res.json({ unread: Number(r.n) });
+}));
+
 // 본문을 정상적으로 연 호를 읽음으로 (같은 호를 다시 열어도 한 줄). 내 계정의 발행된 호만
 newsRouter.post('/news/:id/read', wrap(async (req, res) => {
   const row = await getDb().get("SELECT id FROM newspapers WHERE id = ? AND user_id = ? AND status = 'published' AND publish_at <= ?", [String(req.params.id), req.user.id, new Date(now()).toISOString()]);

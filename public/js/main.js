@@ -41,7 +41,7 @@ function drawLanding() {
   cv.width = 320 * SCALE; cv.height = 180 * SCALE;
   const c = cv.getContext('2d');
   c.setTransform(SCALE, 0, 0, SCALE, 0, 0); c.imageSmoothingEnabled = false;
-  room.background(c, { bookMonths: user ? bookMonths : [], placed: user ? shopState.state?.placed || [] : [], redraw: drawLanding });
+  room.background(c, { bookMonths: user ? bookMonths : [], placed: user ? shopState.state?.placed || [] : [], newsAllRead: !!user && newsUnread === 0, redraw: drawLanding });
   room.animate(c, 0);
   drawAvatarScaled(c, PLACES.room.seats.chair.x, PLACES.room.seats.chair.y + 2, user?.avatar, { pose: 'sit', back: true });
   room.props[0].draw(c);
@@ -198,6 +198,7 @@ async function boot() {
       user = user || u; showNick(u.nickname); paintAccount(); paintMini($('#av-mini'), user.avatar); drawLanding();
       refreshRoomBooks(); // 이미 쓴 기록을 첫 화면 그림의 책장에도 바로
       refreshShop(); // 방에 놓은 소품도
+      refreshNewsUnread(); // 신문 포스트잇 색
       $('#start-btn').textContent = '내 방으로 들어가기';
       let enter = false;
       try { enter = sessionStorage.getItem('haruEnter') === '1'; sessionStorage.removeItem('haruEnter'); } catch { /* */ }
@@ -300,13 +301,24 @@ async function enterRoom(from = 'door') {
   stage.upsert('me', { nickname: user.nickname, avatar: user.avatar, me: true, points: [{ x: n.x, y: n.y }], startAt: net.now(), seat: null });
   setHud();
   refreshRoomBooks();
+  refreshNewsUnread();
   if (!store.get('firstHintShown')) {
     store.set('firstHintShown', true);
     firstHint = stage.banner(196, 92, '책상을 눌러 오늘의 한 장을 기록해 보세요', 20000, 'first-hint');
   }
 }
 
-const roomCtx = () => ({ bookMonths, placed: shopState.state?.placed || [], redraw: () => { if (place === 'room' && stage) stage.renderBackground(roomCtx()); } }); // 방 배경: 색칠된 책 + 산 소품
+const roomCtx = () => ({ bookMonths, placed: shopState.state?.placed || [], newsAllRead: newsUnread === 0, redraw: () => { if (place === 'room' && stage) stage.renderBackground(roomCtx()); } }); // 방 배경: 색칠된 책 + 산 소품
+
+// 주간신문 포스트잇: 안 읽은 호 수 (null = 아직 모름 → 그림의 빨강 그대로)
+let newsUnread = null;
+function setNewsUnread(n) {
+  if (n === newsUnread) return;
+  newsUnread = n;
+  if (place === 'room' && stage) stage.renderBackground(roomCtx());
+  if (!$('#landing').hidden) drawLanding();
+}
+async function refreshNewsUnread() { try { setNewsUnread((await api('/api/news/unread')).unread); } catch { /* */ } }
 
 /** 방 책장: 책 12권 = 1~12월. 방에는 늘 올해(한국 시간) 책장 — 기록이 있는 달의 책만 저장된 색으로, 나머지는 회갈색 */
 let bookMonths = [];
@@ -366,9 +378,9 @@ async function onRoomHotspot(id) {
     firstHint?.remove(); firstHint = null;
     if (await sitAtDesk()) openDeskChat({ onWrite: () => openDiary({ onViewInShelf: openMonth, onSaved: () => refreshRoomBooks(), onReward: showReward }) });
   } else if (id === 'news') {
-    if (await walkLocal(PLACES.room.targets.news)) openNewsstand();
+    if (await walkLocal(PLACES.room.targets.news)) openNewsstand({ onUnread: setNewsUnread });
   } else if (id === 'shelf') {
-    if (await walkLocal(PLACES.room.targets.shelf)) openBookshelf({ onOpenMonth: openMonth, onOpenExample: openExample });
+    if (await walkLocal(PLACES.room.targets.shelf)) openBookshelf({ onOpenMonth: openMonth, onOpenExample: openExample, placed: shopState.state?.placed || [] });
   } else if (id === 'door') {
     if (await walkLocal(PLACES.room.targets.door)) openPlaces({ counts, onChoose: (id) => (id === 'shop' ? enterShop() : goOutside(id)), shopMonth: shopMonth() });
   } else if (id === 'cd') {
@@ -623,6 +635,7 @@ function onStep(p) {
 window.__haru = {
   get place() { return place; }, get mySid() { return mySid; }, get user() { return user; },
   books: () => bookMonths.map((b) => b.month), // 색칠된 책(1~12월)
+  newsUnread: () => newsUnread, // 포스트잇: 0이면 회색
   bookColors: () => bookMonths.map((b) => `${b.month}:${b.color}`),
   entities: () => stage ? [...stage.entities.values()].map((e) => ({ id: e.id, nickname: e.nickname, avatar: e.avatar || null, seat: e.seat, me: e.me, bubble: e.bubble?.el.textContent || null, wish: !!e.wish, pos: stage.pos(e), points: e.points, startAt: e.startAt })) : [],
   radio: () => { const a = document.getElementById('radio-audio'); return { src: a.src, paused: a.paused, muted: a.muted, time: a.currentTime, state: radio.getState() }; },

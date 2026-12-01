@@ -1,6 +1,6 @@
 // 내 방: 확정 배경 그림(장밋빛 벽, 창문, 벽걸이 CD 플레이어, '주간신문' 꽂이, 책상과 의자, 책장 12권, 올리브색 문, 러그) 위에 기능을 연결
 import { rect, glow } from '../render/pixel.js';
-import { drawBackdrop, redrawParts, drawRotatedDisc, drawColoredBooks } from '../render/backdrops.js';
+import { drawBackdrop, redrawParts, drawRotatedDisc, drawColoredBooks, drawNewsPostit } from '../render/backdrops.js';
 import { isPlaying, cdAngle } from '../audio/roommusic.js';
 import { drawRoomItems } from '../render/roomitems.js';
 
@@ -13,6 +13,7 @@ export const room = {
     drawBackdrop(c, 'room');
     drawColoredBooks(c, ctx?.bookMonths || []); // 올해 기록이 있는 달의 책만 색 (1~12월 고정 자리)
     drawRoomItems(c, ctx?.placed, ctx?.redraw); // 상점에서 산 소품 (벽 · 책장 위·창턱 · 바닥)
+    drawNewsPostit(c, ctx?.newsAllRead); // 주간신문 포스트잇: 안 읽은 호가 있으면 빨강, 모두 읽었으면 회색
   },
   animate(c, t) {
     // CD: 재생 중에는 그림 속 CD가 천천히 돌고, 멈추면 그 각도에서 정지
@@ -40,7 +41,7 @@ export const room = {
     { id: 'cd', x: CD.x - 3, y: CD.y - 3, w: CD.w + 6, h: CD.h + 18, get label() { return isPlaying() ? '음악 끄기' : '음악 틀기'; } },
     { id: 'news', x: 146, y: 52, w: 38, h: 34, label: '주간신문' }, // CD 플레이어와 책장 사이 벽의 신문꽂이
     { id: 'desk', x: 120, y: 92, w: 57, h: 50, label: '다이어리 쓰기' },
-    { id: 'shelf', x: 205, y: 30, w: 60, h: 100, label: '내 책장' },
+    { id: 'shelf', x: 206, y: 60, w: 58, h: 70, label: '내 책장' }, // 낮은 2단 책장 (위칸 1~6월, 아래칸 7~12월)
     { id: 'door', x: 270, y: 42, w: 42, h: 86, label: '밖으로 나가기' }, // 올리브색 문
   ],
 };

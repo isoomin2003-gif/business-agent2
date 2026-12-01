@@ -3,6 +3,7 @@
 import { api, localToday, koDate, store, esc } from '../api.js';
 import { openModal } from './modal.js';
 import { drawBackdrop, drawColoredBooks, bookRects, SHELF_BOX, SCALE, ready as backdropsReady } from '../render/backdrops.js';
+import { drawRoomItems } from '../render/roomitems.js';
 
 const shortDate = (d) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일`;
 // 시연 모드: /demo에서 시연 키를 확인한 브라우저에만 켜짐. 서버도 키가 맞을 때만 검색 과정을 돌려줌
@@ -30,13 +31,13 @@ function traceHtml(r) {
   return `<details class="trace"><summary>검색 과정 보기 <span class="badge">시연 모드</span></summary><ol>${rows}</ol>${sent}</details>`;
 }
 
-export async function openBookshelf({ onOpenMonth, onOpenExample, startMode = 'mine' }) {
+export async function openBookshelf({ onOpenMonth, onOpenExample, startMode = 'mine', placed = [] }) {
   const m = openModal({
     title: '내 책장', wide: true, label: '내 책장',
     html: `<div class="year-shelf">
       <div class="ys-head"><button class="btn btn-small" data-dy="-1" aria-label="이전 해 책장">◀</button><b id="ys-year" aria-live="polite">…</b><button class="btn btn-small" data-dy="1" aria-label="다음 해 책장">▶</button></div>
       <div class="ys-stage"><canvas id="ys-canvas" aria-hidden="true"></canvas><div id="ys-hits"></div></div>
-      <p class="muted ys-note" id="ys-note">책은 윗줄부터 1~4월 · 5~8월 · 9~12월이에요. 그달에 일기를 쓰면 그 달의 책에 색이 들어요. 🔒 다이어리는 나만 볼 수 있어요.</p>
+      <p class="muted ys-note" id="ys-note">위칸은 왼쪽부터 1~6월, 아래칸은 7~12월이에요. 그달에 일기를 쓰면 그 달의 책에 색이 들어요. 🔒 다이어리는 나만 볼 수 있어요.</p>
     </div>
     <section class="memory">
       <h2 style="margin-bottom:8px">🔎 기억 찾기</h2>
@@ -76,7 +77,8 @@ export async function openBookshelf({ onOpenMonth, onOpenExample, startMode = 'm
     cv.width = SHELF_BOX.w * k; cv.height = SHELF_BOX.h * k;
     const c = cv.getContext('2d');
     c.setTransform(k, 0, 0, k, -SHELF_BOX.x * k, -SHELF_BOX.y * k);
-    drawBackdrop(c, 'room'); drawColoredBooks(c, info.books);
+    const paint = () => { drawBackdrop(c, 'room'); drawColoredBooks(c, info.books); drawRoomItems(c, placed, () => { if (shown === info.year) paint(); }); };
+    paint();
     const has = new Map(info.books.map((b) => [b.month, b]));
     $('#ys-hits').innerHTML = bookRects().map((r) => {
       const b = has.get(r.month);

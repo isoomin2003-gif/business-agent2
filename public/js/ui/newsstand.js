@@ -30,11 +30,14 @@ function paragraphs(text) {
 }
 const host = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
 
-export async function openNewsstand() {
+/** onUnread(n): 전체 안 읽은 호 수가 바뀔 때마다 (방 벽 포스트잇을 바로 빨강·회색으로) */
+export async function openNewsstand({ onUnread } = {}) {
   const m = openModal({ title: '🗞️ 나만의 주간신문', wide: true, cls: 'newsstand', label: '주간신문 가판대', html: '<p class="news-loading">가판대를 여는 중…</p>' });
   let data;
   try { data = await api('/api/news'); } catch (e) { m.close(); toast(e.message); return; }
   if (!m.el.isConnected) return;
+  const unreadAll = () => Object.values(data.months).flat().filter((x) => !x.read).length;
+  onUnread?.(unreadAll());
 
   function stand() {
     m.body.innerHTML = `
@@ -53,8 +56,10 @@ export async function openNewsstand() {
   /** 읽음 표시: 화면의 숫자는 바로 줄이고, 서버 저장에 실패하면 되돌림 (가판대가 열려 있으면 다시 그림) */
   function markRead(a) {
     a.read = true;
+    onUnread?.(unreadAll());
     api(`/api/news/${encodeURIComponent(a.id)}/read`, { method: 'POST' }).catch(() => {
       a.read = false;
+      onUnread?.(unreadAll());
       if (m.el.isConnected && m.body.querySelector('.stand')) stand();
     });
   }
