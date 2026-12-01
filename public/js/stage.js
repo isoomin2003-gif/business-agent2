@@ -343,6 +343,19 @@ export class Stage {
       const iy = (seated ? p.y + 2 - SIT_H * this.avScale() : p.y - STAND_H * this.avScale()) - 8;
       if (Math.abs(x - p.x) <= 6 + pad && Math.abs(y - iy) <= 6 + pad) return { type: 'wish', id: e.id, label: e.me ? '내가 빈 소원' : `${e.nickname} 님의 소원 보기` };
     }
+    // 옥상·공원·상점: 다른 사람의 아바타를 누르면 그 사람 (닉네임 + 친구 신청). 앞에 선 사람(발이 아래)이 먼저
+    // 머리·윗몸(위쪽 45%)을 누르면 사람이 먼저, 아랫몸을 누르면 뒤의 문·진열대·계산대가 먼저 → 문 앞에 사람이 서 있어도 나갈 수 있음
+    const people = (upper) => {
+      if (!this.placeId || this.placeId === 'room') return null;
+      const k = this.avScale();
+      const hits = [...this.entities.values()].filter((e) => !e.me && e.userId).map((e) => ({ e, p: this.pos(e) })).filter(({ e, p }) => {
+        const seated = !p.moving && e.seat, foot = seated ? p.y + 2 : p.y, h = (seated ? SIT_H : STAND_H) * k, top = foot - h;
+        return Math.abs(x - p.x) <= 5 * k + pad && y >= top - pad && y <= (upper ? top + h * 0.45 : foot + 1 + pad);
+      }).sort((a, b) => b.p.y - a.p.y);
+      return hits.length ? { type: 'player', id: hits[0].e.id, label: `${hits[0].e.nickname} 님` } : null;
+    };
+    const head = people(true);
+    if (head) return head;
     if (this.place && this.placeId !== 'room') {
       for (const [id, s] of Object.entries(this.place.seats)) {
         if (x >= s.x - 9 - pad && x <= s.x + 9 + pad && y >= s.y - (STAND_H - 4) - pad && y <= s.y + 6 + pad) {
@@ -358,6 +371,8 @@ export class Stage {
       const hp = touch ? (h.w < 45 ? 5 : 2) : 0; // 터치: 작은 물건은 그림 주변 5좌표까지
       if (x >= h.x - hp && x <= h.x + h.w + hp && y >= h.y - hp && y <= h.y + h.h + hp) return { type: 'hotspot', id: h.id, label: h.label };
     }
+    const body = people(false); // 문·진열대가 아닌 곳에서 아랫몸을 눌러도 그 사람
+    if (body) return body;
     // 빈 바닥: 걸을 수 있는 곳(또는 아주 가까운 곳)을 누르면 그 위치로 걷기
     if (this.placeId) {
       const f = snapWalkable(this.placeId, { x, y }, touch ? 16 : 12);

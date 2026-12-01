@@ -32,11 +32,25 @@ async function openSqlite(file) {
     } catch (e) { d.exec('ROLLBACK'); throw e; }
   }
   const plain = (r) => (r ? { ...r } : r);
-  return {
-    kind: 'sqlite',
+  const ops = {
     async get(sql, params = []) { return plain(d.prepare(sql).get(...params)); },
     async all(sql, params = []) { return d.prepare(sql).all(...params).map(plain); },
     async run(sql, params = []) { const r = d.prepare(sql).run(...params); return { changes: Number(r.changes) }; },
+  };
+  let txChain = Promise.resolve(); // 한 번에 하나의 묶음만 (SQLite 연결이 하나라서)
+  return {
+    kind: 'sqlite',
+    ...ops,
+    /** fn 안의 쿼리를 한 묶음으로: 모두 성공하면 반영, 하나라도 실패(예외)하면 모두 취소 */
+    tx(fn) {
+      const run = async () => {
+        d.exec('BEGIN IMMEDIATE');
+        try { const r = await fn(ops); d.exec('COMMIT'); return r; } catch (e) { d.exec('ROLLBACK'); throw e; }
+      };
+      const p = txChain.then(run, run);
+      txChain = p.catch(() => {});
+      return p;
+    },
     async close() { d.close(); },
   };
 }
@@ -87,6 +101,21 @@ async function openPostgres(url) {
   const q = (sql, params) => pool.query(toPg(sql), params);
   return {
     kind: 'postgres',
+    /** fn 안의 쿼리를 한 연결의 한 묶음(트랜잭션)으로: 모두 성공하면 COMMIT, 예외가 나면 ROLLBACK */
+    async tx(fn) {
+      const c = await pool.connect();
+      try {
+        await c.query(`SET search_path TO ${SCHEMA}`);
+        await c.query('BEGIN');
+        const cq = (sql, params = []) => c.query(toPg(sql), params);
+        const ops = {
+          async get(sql, params) { return normalize((await cq(sql, params)).rows[0]); },
+          async all(sql, params) { return (await cq(sql, params)).rows.map(normalize); },
+          async run(sql, params) { return { changes: (await cq(sql, params)).rowCount }; },
+        };
+        try { const r = await fn(ops); await c.query('COMMIT'); return r; } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; }
+      } finally { c.release(); }
+    },
     async get(sql, params = []) { return normalize((await q(sql, params)).rows[0]); },
     async all(sql, params = []) { return (await q(sql, params)).rows.map(normalize); },
     async run(sql, params = []) { return { changes: (await q(sql, params)).rowCount }; },

@@ -2,7 +2,7 @@ import { api, store, koDate } from './api.js';
 import * as net from './net.js';
 import { Stage, drawAvatarScaled } from './stage.js';
 import { SCALE, ready as backdropsReady, loadShop } from './render/backdrops.js';
-import { PLACES, routeTo, pathDuration } from './shared/places.js';
+import { PLACES, CHAT_PLACES, routeTo, pathDuration } from './shared/places.js';
 import { room } from './scenes/room.js';
 import { rooftop } from './scenes/rooftop.js';
 import { park, noteSlots } from './scenes/park.js';
@@ -16,7 +16,9 @@ import { openBookshelf } from './ui/bookshelf.js';
 import { openBook } from './ui/book.js';
 import { openPlaces, openRadio, openTree, openStarWish, openWish, openMyWishes } from './ui/outdoor.js';
 import { openManual } from './ui/manual.js';
-import { shopState, loadShopState, setShopState, onShopState, openDisplay, openCounter, openBought, openBag } from './ui/shop.js';
+import { shopState, loadShopState, setShopState, onShopState, openDisplay, openCounter, openBought, openGifted, openBag } from './ui/shop.js';
+import { openProfile, openFriends } from './ui/friends.js';
+import { openForgot, openReset, openRecoveryEmail, handleVerifyLink } from './ui/recovery.js';
 import { iconSvg } from './render/icons.js';
 import { radio } from './audio/radio.js';
 import * as amb from './audio/ambience.js';
@@ -72,6 +74,8 @@ function paintAccount() {
   $('#acct-create').hidden = reg;
   $('#acct-login').hidden = reg;
   $('#acct-logout').hidden = !reg;
+  $('#friends-btn').hidden = !user; // 친구: 계정(게스트 포함)이 있을 때
+  $('#recovery-btn').hidden = !reg; // 복구 이메일: 정식 계정만
   $('#landing-fine').hidden = reg;
 }
 
@@ -86,7 +90,8 @@ function openCreateAccount() {
     html: `<p class="muted" style="font-size:14px;margin-top:0">지금 쓰고 있는 방과 다이어리·영상·소원을 그대로 이어받아 정식 계정이 돼요. 다른 브라우저나 컴퓨터에서도 닉네임과 비밀번호로 내 방에 들어올 수 있어요.</p>
       ${accountForm(`<label>닉네임 (다른 사람과 겹치지 않는 이름, 최대 12자)<input name="nickname" maxlength="24" autocomplete="username" required></label>
         <label>비밀번호 (8자 이상)<input name="password" type="password" maxlength="64" autocomplete="new-password" required></label>
-        <label>비밀번호 확인<input name="passwordConfirm" type="password" maxlength="64" autocomplete="new-password" required></label>`, '계정 만들기')}`,
+        <label>비밀번호 확인<input name="passwordConfirm" type="password" maxlength="64" autocomplete="new-password" required></label>
+        <label>복구 이메일 (선택 · 비밀번호를 잊었을 때 재설정 메일을 받을 주소)<input name="email" type="email" maxlength="254" autocomplete="email" placeholder="example@mail.com"></label>`, '계정 만들기')}`,
   });
   const f = m.$('form'), st = m.$('[data-status]');
   f.nickname.value = user?.nickname || pendingNick || '';
@@ -102,8 +107,12 @@ function openCreateAccount() {
       user = { ...user, ...r.user };
       showNick(user.nickname); paintAccount();
       $('#start-btn').textContent = '내 방으로 들어가기';
+      const email = f.email.value.trim();
       m.close();
       nickMsg('정식 계정이 되었어요. 지금까지의 기록은 그대로예요.');
+      if (email) { // 방금 정한 비밀번호로 확인해 복구 이메일 인증 메일 보내기
+        try { const r = await api('/api/account/email', { method: 'POST', body: { email, password } }); toast(`${r.pending}로 인증 메일을 보냈어요. 메일의 링크를 누르면 복구 이메일로 등록돼요.`, 6000); } catch (err) { toast(`복구 이메일: ${err.message}`, 6000); }
+      }
       showAvatarMaker({ first: true }); // 처음 방에 들어가기 전에 내 아바타 만들기
     } catch (err) {
       st.textContent = err.message; st.className = 'status err';
@@ -112,16 +121,19 @@ function openCreateAccount() {
   });
 }
 
-function openLogin() {
+function openLogin({ nickname = '', notice = '' } = {}) {
   const guestWarn = user && !user.registered
     ? '<p class="notice" style="font-size:14px">지금 이 브라우저의 임시 게스트 기록은 정식 계정으로 만들어 두지 않으면, 다른 계정으로 로그인한 뒤에는 다시 열 수 없어요.</p>' : '';
   const m = openModal({
     title: '로그인', label: '로그인',
     html: `${guestWarn}${accountForm(`<label>닉네임<input name="nickname" maxlength="24" autocomplete="username" required></label>
-      <label>비밀번호<input name="password" type="password" maxlength="64" autocomplete="current-password" required></label>`, '로그인')}`,
+      <label>비밀번호<input name="password" type="password" maxlength="64" autocomplete="current-password" required></label>`, '로그인')}
+      <p class="forgot-row"><button type="button" class="link-btn" data-forgot>비밀번호를 잊으셨나요?</button></p>`,
   });
   const f = m.$('form'), st = m.$('[data-status]');
-  f.nickname.focus();
+  if (notice) { st.textContent = notice; st.className = 'status ok'; }
+  if (nickname) { f.nickname.value = nickname; f.password.focus(); } else f.nickname.focus();
+  m.$('[data-forgot]').addEventListener('click', () => { m.close(); openForgot({ onBack: () => openLogin() }); });
   f.addEventListener('submit', async (e) => {
     e.preventDefault();
     m.$('[data-submit]').disabled = true; st.textContent = ''; st.className = 'status';
@@ -176,6 +188,12 @@ async function boot() {
   $('#coin-ico').innerHTML = iconSvg('coin', 18);
   onShopState(paintShopState);
   net.on('online', ({ count }) => paintOnline(count));
+  net.on('gift', ({ gifts }) => showGifts(gifts)); // 접속 중에 받은 선물
+  net.on('friend:request', ({ nickname }) => toast(`${nickname} 님이 친구 신청을 보냈어요 · 홈의 ‘친구’에서 확인해요`, 5000));
+  net.on('friend:accepted', ({ nickname }) => toast(`${nickname} 님이 친구 신청을 수락했어요`, 4500));
+  $('#friends-btn').addEventListener('click', openFriends);
+  $('#recovery-btn').addEventListener('click', () => openRecoveryEmail());
+  handleUrlLinks();
   net.onConnect(() => { if (gameReady) onReconnect(); });
   net.connect();
   $('#acct-create').addEventListener('click', openCreateAccount);
@@ -202,6 +220,7 @@ async function boot() {
       $('#start-btn').textContent = '내 방으로 들어가기';
       let enter = false;
       try { enter = sessionStorage.getItem('haruEnter') === '1'; sessionStorage.removeItem('haruEnter'); } catch { /* */ }
+      checkGifts(); // 접속하지 않은 동안 받은 선물
       if (enter) enterGame(); // 로그인 직후: 바로 원래 방으로
       return;
     }
@@ -285,9 +304,11 @@ function setHud() {
   $('#hud-place').textContent = PLACES[place].name;
   $('#home-link').hidden = place !== 'room'; // '← 홈으로'는 개인 방에서만
   $('#my-wishes-btn').hidden = place === 'room' || place === 'shop';
-  $('#chat-form').hidden = place !== 'rooftop';
-  // 화면 아래 띠는 옥상 채팅 입력창이 필요할 때만 (상시 조작 설명은 두지 않음)
-  $('#bottom').hidden = place !== 'rooftop';
+  const chat = CHAT_PLACES.includes(place); // 말풍선 대화: 옥상·상점
+  $('#chat-form').hidden = !chat;
+  $('#chat-input').placeholder = place === 'shop' ? '상점에 있는 사람들에게 한마디 (최대 50자)' : '옥상에 있는 사람들에게 한마디 (최대 50자)';
+  // 화면 아래 띠는 대화 입력창이 필요할 때만 (상시 조작 설명은 두지 않음)
+  $('#bottom').hidden = !chat;
   stage.resize();
 }
 
@@ -382,7 +403,7 @@ async function onRoomHotspot(id) {
   } else if (id === 'shelf') {
     if (await walkLocal(PLACES.room.targets.shelf)) openBookshelf({ onOpenMonth: openMonth, onOpenExample: openExample, placed: shopState.state?.placed || [] });
   } else if (id === 'door') {
-    if (await walkLocal(PLACES.room.targets.door)) openPlaces({ counts, onChoose: (id) => (id === 'shop' ? enterShop() : goOutside(id)), shopMonth: shopMonth() });
+    if (await walkLocal(PLACES.room.targets.door)) openPlaces({ counts, onChoose: goOutside, shopMonth: shopMonth() });
   } else if (id === 'cd') {
     // 재생 중이면 바로 정지. 꺼져 있으면 CD 플레이어 앞까지 걸어가 도착하자마자 재생 (한 번만 누르면 됨)
     if (roomMusic.isPlaying()) { moveToken++; roomMusic.stop(); return; }
@@ -400,28 +421,13 @@ function paintShopState(st) {
   $('#coin-chip').hidden = false;
   if (user && st.avatar) {
     user = { ...user, avatar: st.avatar };
-    const me = stage?.entities.get(place === 'room' || place === 'shop' ? 'me' : mySid);
+    const me = stage?.entities.get(place === 'room' ? 'me' : mySid);
     if (me) me.avatar = st.avatar;
   }
   if (place === 'room' && stage) stage.renderBackground(roomCtx());
   if (!$('#landing').hidden) drawLanding();
 }
 async function refreshShop() { try { await loadShopState(); } catch { /* */ } }
-
-async function enterShop() {
-  await fade(async () => {
-    try { await loadShopState(); } catch (e) { toast(e.message); return; }
-    await loadShop(shopState.state.month);
-    roomMusic.stop();
-    place = 'shop'; roomSeat = null; moveToken++;
-    shopState.cart = [];
-    stage.setScene(shop, PLACES.shop, 'shop', {});
-    const s = PLACES.shop.spawn;
-    stage.upsert('me', { nickname: user.nickname, avatar: user.avatar, me: true, points: [{ x: s.x, y: s.y }], startAt: net.now(), seat: null });
-    setHud();
-  });
-  toast(`${shopState.state.month}월의 상점이에요 · 진열대를 눌러 구경해 보세요`);
-}
 
 async function wearItem(id, on) {
   const r = await api('/api/me/wear', { method: 'POST', body: { item: id, on } });
@@ -439,30 +445,59 @@ async function openMyBag() {
   try { await loadShopState(); } catch (e) { return toast(e.message); }
   openBag({ onWear: wearItem, onPet: choosePet, onPlace: placeItem });
 }
-const goCounter = async () => { if (place === 'shop' && (await walkLocal(PLACES.shop.targets.counter))) showCounter(); };
-const showCounter = () => openCounter({ onBought: (items) => openBought(items, { onWear: wearItem, onPet: choosePet }) });
+// 상점(함께 쓰는 곳): 진열대·계산대를 누르면 그 앞으로 걸어가며 내 화면에만 창이 열림 (여러 사람이 같은 진열대·계산대를 동시에 써도 됨)
+const shopPeople = () => (stage ? [...stage.entities.values()].filter((e) => !e.me && e.userId).map((e) => ({ userId: e.userId, nickname: e.nickname })) : []);
+const showCounter = () => openCounter({
+  getShopPeople: shopPeople,
+  onBought: (items) => openBought(items, { onWear: wearItem, onPet: choosePet }),
+  onGifted: (items, to) => openGifted(items, to),
+});
+const goCounter = () => { if (place !== 'shop') return; newIntent(); net.emit('move', PLACES.shop.targets.counter); showCounter(); };
+function onShopHotspot(id) {
+  if (id === 'door') return walkHome();
+  newIntent();
+  if (id === 'shelf') { net.emit('move', PLACES.shop.targets.shelf); openDisplay('permanent', { onCounter: goCounter }); }
+  else if (id === 'table') { net.emit('move', PLACES.shop.targets.table); openDisplay('monthly', { onCounter: goCounter }); }
+  else if (id === 'counter') goCounter();
+}
 
-async function onShopHotspot(id) {
-  if (id === 'shelf') { if (await walkLocal(PLACES.shop.targets.shelf)) openDisplay('permanent', { onCounter: goCounter }); }
-  else if (id === 'table') { if (await walkLocal(PLACES.shop.targets.table)) openDisplay('monthly', { onCounter: goCounter }); }
-  else if (id === 'counter') { if (await walkLocal(PLACES.shop.targets.counter)) showCounter(); }
-  else if (id === 'door') {
-    if (!(await walkLocal(PLACES.shop.targets.door))) return;
-    closeAllModals();
-    shopState.cart = [];
-    await fade(() => enterRoom('door'));
-  }
+// ───────────── 받은 선물 알림 ─────────────
+/** 받침에 맞춰 '을/를' (예: 체크 목도리를, 머리핀을). 한글로 끝나지 않으면 '을(를)' */
+const eulReul = (w) => { const c = w.charCodeAt(w.length - 1); return c < 0xac00 || c > 0xd7a3 ? `${w}을(를)` : (c - 0xac00) % 28 ? `${w}을` : `${w}를`; };
+/** 선물 알림을 작게 띄우고(여러 개면 차례로) 본 것으로 표시 */
+function showGifts(gifts) {
+  if (!gifts?.length) return;
+  gifts.forEach((g, i) => setTimeout(() => toast(`🎁 ${g.from}님이 ${eulReul(g.itemName)} 선물했어요 · 가방에서 착용하거나 방에 놓을 수 있어요`, 5500), i * 1200));
+  api('/api/gifts/seen', { method: 'POST', body: { ids: gifts.map((g) => g.id) } }).catch(() => {});
+  refreshShop();
+}
+/** 접속하지 않은 동안 받은 선물 (로그인·입장 때 한 번) */
+async function checkGifts() { try { showGifts((await api('/api/gifts/unseen')).gifts); } catch { /* */ } }
+
+// ───────────── 메일 링크 (비밀번호 재설정 · 복구 이메일 인증) ─────────────
+function handleUrlLinks() {
+  const q = new URLSearchParams(location.search);
+  const reset = q.get('reset'), verify = q.get('verify');
+  if (!reset && !verify) return;
+  history.replaceState(null, '', '/'); // 주소창·기록에 토큰이 남지 않게
+  if (reset) openReset(reset, { onDone: (nickname) => openLogin({ nickname, notice: '새 비밀번호로 로그인해 주세요.' }) });
+  else handleVerifyLink(verify);
 }
 
 // ───────────── 야외 (옥상 / 공원) ─────────────
 const toEntity = (p) => ({
-  nickname: p.nickname, avatar: p.avatar, me: p.sid === mySid, points: p.points, startAt: p.startAt, seat: p.seat,
+  userId: p.userId, nickname: p.nickname, avatar: p.avatar, me: p.sid === mySid, points: p.points, startAt: p.startAt, seat: p.seat,
   wish: p.wish ? { wishId: p.wish.wishId, until: localTime(p.wish.until) } : null,
 });
 const localTime = (serverTs) => serverTs - (net.now() - Date.now());
 
 async function goOutside(placeId, { silent = false } = {}) {
   const run = async () => {
+    if (placeId === 'shop') {
+      try { await loadShopState(); } catch (e) { toast(e.message); return; }
+      await loadShop(shopState.state.month);
+      if (place !== 'shop') shopState.cart = [];
+    }
     const r = await net.emit('join', { place: placeId });
     if (!r?.ok) { toast(r?.message || '입장하지 못했어요.'); return; }
     roomMusic.stop();
@@ -474,7 +509,7 @@ async function goOutside(placeId, { silent = false } = {}) {
     setHud();
     if (placeId === 'rooftop') radio.enter(r.radio); else radio.leave();
     if (placeId === 'park') refreshTree();
-    if (!silent) toast(`${PLACES[placeId].name}에 왔어요 · 지금 ${counts[placeId] || r.players.length}명`);
+    if (!silent) toast(placeId === 'shop' ? `${shopState.state.month}월의 상점이에요 · 지금 ${counts[placeId] || r.players.length}명 · 진열대를 눌러 구경해 보세요` : `${PLACES[placeId].name}에 왔어요 · 지금 ${counts[placeId] || r.players.length}명`);
   };
   if (silent) await run(); else await fade(run);
 }
@@ -551,15 +586,17 @@ function onStar(ev) {
 // ───────────── 연결 ─────────────
 function bindStage() {
   stage.on('hotspot', (id) => (place === 'room' ? onRoomHotspot(id) : place === 'shop' ? onShopHotspot(id) : onOutdoorHotspot(id)));
+  // 다른 사람의 아바타: 닉네임 + 친구 신청
+  stage.on('player', (sid) => { const e = stage.entities.get(sid); if (e?.userId) openProfile({ userId: e.userId, nickname: e.nickname }); });
   // 빈 바닥: 방에서는 혼자 걷고, 옥상·공원에서는 서버가 경로를 정해 모든 화면에 같은 움직임을 보냄
   stage.on('floor', async (_id, hit) => {
-    if (place === 'room' || place === 'shop') return walkLocal({ x: hit.x, y: hit.y });
+    if (place === 'room') return walkLocal({ x: hit.x, y: hit.y });
     newIntent();
     const r = await net.emit('move', { x: hit.x, y: hit.y });
     if (r && !r.ok && r.message) toast(r.message);
   });
   stage.on('seat', async (id) => {
-    if (place === 'room' || place === 'shop') return;
+    if (place === 'room') return;
     newIntent();
     const r = await net.emit('sit', { seat: id });
     if (!r?.ok && r?.message) toast(r.message);
@@ -582,7 +619,7 @@ function bindSocket() {
   });
   net.on('player:avatar', ({ sid, avatar }) => { const e = stage.entities.get(sid); if (e) e.avatar = avatar; }); // 다른 사람이 아바타를 바꿈
   net.on('player:move', (m) => { if (place !== 'room' && stage.entities.has(m.sid)) stage.upsert(m.sid, { points: m.points, startAt: m.startAt, seat: m.seat }); });
-  net.on('chat', ({ sid, text }) => { if (place === 'rooftop') stage.say(sid, text); });
+  net.on('chat', ({ sid, text }) => { if (CHAT_PLACES.includes(place)) stage.say(sid, text); });
   net.on('wish:float', ({ sid, wishId, until }) => { const e = stage.entities.get(sid); if (e && place !== 'room') e.wish = { wishId, until: localTime(until) }; });
   net.on('star', onStar);
   net.on('radio', (snap) => radio.apply(snap, snap.kind));

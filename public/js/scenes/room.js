@@ -5,7 +5,9 @@ import { isPlaying, cdAngle } from '../audio/roommusic.js';
 import { drawRoomItems } from '../render/roomitems.js';
 
 // 그림 속 CD 플레이어(창문 바로 오른쪽): 몸체·CD 중심·반지름 (320×180 좌표)
-const CD = { x: 104, y: 57, w: 24, h: 23, cx: 115.5, cy: 67, r: 8.2 };
+// 벽걸이 CD 플레이어는 몸체 가운데 기준 90%로 줄인 그림. 누르는 범위(CD_HIT)는 줄이기 전 크기 그대로 (휴대폰에서도 누르기 쉽게)
+const CD = { x: 105.14, y: 58.14, w: 21.6, h: 20.7, cx: 115.49, cy: 67.14, r: 7.38 };
+const CD_HIT = { x: 101, y: 54, w: 30, h: 41 };
 
 export const room = {
   id: 'room',
@@ -38,10 +40,10 @@ export const room = {
     { y: 133, draw(c) { redrawParts(c, 'room', [[138.6, 115.5, 3.4, 25.5], [153.4, 115.5, 3.4, 25.5], [141.8, 120.3, 11.8, 2.4], [141.8, 129.6, 11.8, 2.2]]); } },
   ],
   hotspots: [
-    { id: 'cd', x: CD.x - 3, y: CD.y - 3, w: CD.w + 6, h: CD.h + 18, get label() { return isPlaying() ? '음악 끄기' : '음악 틀기'; } },
-    { id: 'news', x: 146, y: 52, w: 38, h: 34, label: '주간신문' }, // CD 플레이어와 책장 사이 벽의 신문꽂이
+    { id: 'cd', ...CD_HIT, get label() { return isPlaying() ? '음악 끄기' : '음악 틀기'; } },
+    { id: 'news', x: 146, y: 52, w: 38, h: 34, label: '주간신문' }, // 신문꽂이 (그림은 95%로 줄였지만 누르는 범위는 그대로)
     { id: 'desk', x: 120, y: 92, w: 57, h: 50, label: '다이어리 쓰기' },
-    { id: 'shelf', x: 206, y: 60, w: 58, h: 70, label: '내 책장' }, // 낮은 2단 책장 (위칸 1~6월, 아래칸 7~12월)
+    { id: 'shelf', x: 199.5, y: 60, w: 58, h: 70, label: '내 책장' }, // 낮은 2단 책장 (위칸 1~6월, 아래칸 7~12월)
     { id: 'door', x: 270, y: 42, w: 42, h: 86, label: '밖으로 나가기' }, // 올리브색 문
   ],
 };

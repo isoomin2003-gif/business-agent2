@@ -81,13 +81,13 @@ test('하루 한 페이지: 같은 날 다시 저장하면 수정된다', async 
 test('같은 좌석을 동시에 누르면 한 명만 앉는다 / 방 인원은 세지 않는다', async () => {
   const a = await guest(), b = await guest();
   const sa = await sock(a.cookie), sb = await sock(b.cookie);
-  assert.deepEqual((await (await fetch(`${BASE}/api/places`)).json()).counts, { rooftop: 0, park: 0 });
+  assert.deepEqual((await (await fetch(`${BASE}/api/places`)).json()).counts, { rooftop: 0, park: 0, shop: 0 });
   await emit(sa, 'join', { place: 'rooftop' }); await emit(sb, 'join', { place: 'rooftop' });
   assert.equal((await (await fetch(`${BASE}/api/places`)).json()).counts.rooftop, 2);
   const [ra, rb] = await Promise.all([emit(sa, 'sit', { seat: 'A1' }), emit(sb, 'sit', { seat: 'A1' })]);
   assert.equal([ra.ok, rb.ok].filter(Boolean).length, 1);
   await emit(sb, 'join', { place: 'park' });
-  assert.deepEqual((await (await fetch(`${BASE}/api/places`)).json()).counts, { rooftop: 1, park: 1 });
+  assert.deepEqual((await (await fetch(`${BASE}/api/places`)).json()).counts, { rooftop: 1, park: 1, shop: 0 });
   sa.close(); sb.close();
 });
 

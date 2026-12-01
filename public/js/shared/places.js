@@ -10,14 +10,14 @@ export const PLACES = {
     name: '내 방',
     spawn: { x: 290, y: 150 },
     // door: 올리브색 문 앞 / shelf: 책장 앞 / cd: 창문 오른쪽 CD 플레이어 아래 / news: 주간신문 꽂이 아래(책상 오른쪽) / center: 러그 위
-    targets: { door: { x: 290, y: 132 }, shelf: { x: 235, y: 136 }, center: { x: 220, y: 155 }, cd: { x: 110, y: 130 }, news: { x: 188, y: 131 } },
+    targets: { door: { x: 290, y: 132 }, shelf: { x: 228.5, y: 136 }, center: { x: 220, y: 155 }, cd: { x: 110, y: 130 }, news: { x: 188, y: 131 } },
     walk: {
       band: { x0: 6, x1: 314, y0: 126, y1: 177 }, // 벽 아래 나무 바닥 전체 (러그 위 포함)
       obstacles: [
         { x: 0, y: 118, w: 29, h: 12 }, // 화분 (밑 y≈126)
         { x: 118, y: 118, w: 62, h: 18 }, // 책상 (다리 끝 y≈134)
         { x: 134, y: 118, w: 28, h: 26 }, // 의자 (다리 끝 y≈141)
-        { x: 205, y: 120, w: 60, h: 11 }, // 낮은 2단 책장 (다리 끝 y≈129)
+        { x: 198.5, y: 120, w: 60, h: 11 }, // 낮은 2단 책장 (x 201.7~254.9, 다리 끝 y≈129)
       ],
     },
     // 의자는 책상을 향해 있어 뒷모습으로 앉음. 엉덩이가 초록 방석(y≈126~130) 위에 오도록
@@ -67,12 +67,12 @@ export const PLACES = {
   },
 };
 
-// 상점 (혼자 둘러보는 곳, 접속자 수에 포함되지 않음). 배경은 달마다 바뀌어도 가구 자리는 같음
+// 상점 (여러 사람이 함께 둘러보는 곳 — 서로의 아바타·말풍선이 보임). 배경은 달마다 바뀌어도 가구 자리는 같음
 PLACES.shop = {
   name: '상점',
   spawn: { x: 160, y: 164 }, // 아래 유리문 안쪽
   // shelf: 왼쪽 긴 진열대 앞 / table: 오른쪽 한정 테이블 앞 / counter: 계산대 앞 / door: 유리문 안쪽
-  targets: { shelf: { x: 103, y: 131 }, table: { x: 215, y: 131 }, counter: { x: 250, y: 78 }, door: { x: 160, y: 166 } },
+  targets: { shelf: { x: 103, y: 131 }, table: { x: 215, y: 131 }, counter: { x: 250, y: 78 }, door: { x: 160, y: 166 }, exit: { x: 160, y: 166 } },
   walk: {
     band: { x0: 12, x1: 308, y0: 62, y1: 170 }, // 뒷벽 아래 나무 바닥 (진열대 뒤·사이 포함)
     obstacles: [
@@ -89,7 +89,12 @@ PLACES.shop = {
   seats: {},
 };
 
-export const OUTDOOR = ['rooftop', 'park'];
+// 여러 사람이 함께 있는 장소 (서버가 위치·대화를 나눔). 상점도 함께 쓰는 곳
+export const OUTDOOR = ['rooftop', 'park', 'shop'];
+// 별똥별이 지나가는 곳 (하늘이 보이는 곳만)
+export const STAR_PLACES = ['rooftop', 'park'];
+// 말풍선 대화를 할 수 있는 곳
+export const CHAT_PLACES = ['rooftop', 'shop'];
 
 // ───────────── 걷기 가능 여부 ─────────────
 export function isWalkable(placeId, x, y) {

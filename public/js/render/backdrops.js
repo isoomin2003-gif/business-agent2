@@ -4,7 +4,7 @@ export const SCALE = 4; // 캔버스 내부 해상도 = 320×180 × 4 (그림을
 export const W = 320, H = 180;
 
 // 그림을 바꾸면 V를 올림: 예전에 받아 둔 그림(브라우저 캐시) 대신 새 그림을 바로 받음
-export const V = '20261202';
+export const V = '20261203';
 const files = { room: `/img/scenes/room.webp?v=${V}`, rooftop: `/img/scenes/rooftop.webp?v=${V}`, park: `/img/scenes/park.webp?v=${V}` };
 export const IMGS = {};
 const loads = [];
@@ -27,12 +27,12 @@ export function bookRects() {
   return booksMeta.books.map((b, i) => ({ month: i + 1, x: b.x * kx, y: b.y * ky, w: b.w * kx, h: b.h * ky }));
 }
 /** 책장 부분 (320×180 좌표) — 낮은 2단 책장(x 208~261, 상판 y≈64, 바닥 y≈129) + 상판 위에 놓인 소품까지 */
-export const SHELF_BOX = { x: 203, y: 46, w: 63, h: 86 };
+export const SHELF_BOX = { x: 196.5, y: 46, w: 63, h: 86 }; // 책장 x 201.7~254.9 (책등 한 권만큼 책상 쪽으로)
 
 // 주간신문 꽂이의 포스트잇: 배경 그림은 빨간색. 모두 읽었으면 같은 자리에 회색 조각을 덮음 (원본 px)
 const postitImg = new Image(); postitImg.src = `/img/scenes/room-postit-read.png?v=${V}`;
 loads.push(postitImg.decode().catch(() => {}));
-const POSTIT = { x: 903, y: 283, w: 29, h: 22 };
+const POSTIT = { x: 899, y: 283, w: 31, h: 21 }; // 신문은 95%로 줄였지만 포스트잇은 원래 크기
 /** allRead가 true면 회색 포스트잇 (안 읽은 호가 하나라도 있거나 아직 모르면 빨간 그대로) */
 export function drawNewsPostit(c, allRead) {
   if (!allRead || !postitImg.complete || !postitImg.naturalWidth) return;

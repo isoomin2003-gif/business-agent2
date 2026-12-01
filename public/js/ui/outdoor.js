@@ -11,11 +11,11 @@ import { WISH_TTL_DAYS, TREE_NOTES, composeLimitText } from '../shared/limits.js
 const POSTCARD = {
   rooftop: { crop: [16, 22, 268, 151], emoji: '🌃', desc: '고양이 전광판 아래 벤치와 라디오' }, // 전광판 + 라디오
   park: { crop: [0, 4, 260, 146], emoji: '🌳', desc: '소원 나무와 달빛 호수' }, // 소원 나무 + 호수
-  shop: { crop: [40, 24, 232, 130], emoji: '🛍️', desc: '이달의 진열대와 계산대' }, // 이달의 진열대
+  shop: { crop: [40, 24, 232, 130], emoji: '🛍️', desc: '함께 구경하고, 계산대에서 사거나 선물해요' }, // 이달의 진열대
 };
 const cropStyle = (src, [x, y, w, h]) => `background-image:url('${src}');background-size:${(320 / w) * 100}% auto;background-position:${(x / (320 - w)) * 100}% ${(y / (180 - h)) * 100}%;aspect-ratio:${w}/${h}`;
 
-/** 방 문 → '어디로 나가 볼까요?' 엽서 세 장 (옥상·공원은 지금 인원, 상점은 그달 진열대 그림) */
+/** 방 문 → '어디로 나가 볼까요?' 엽서 세 장 (모두 지금 그 장소에 있는 인원. 상점은 그달 진열대 그림) */
 export function openPlaces({ counts, onChoose, shopMonth }) {
   let cleanup = () => {};
   const mm = String(shopMonth).padStart(2, '0');
@@ -27,8 +27,8 @@ export function openPlaces({ counts, onChoose, shopMonth }) {
     html: `<div class="places">${['rooftop', 'park', 'shop'].map((id) => `
       <button class="postcard ${id}" data-place="${id}">
         <span class="pc-img" role="img" aria-label="${esc(POSTCARD[id].desc)}" style="${cropStyle(src[id], POSTCARD[id].crop)}"></span>
-        <span class="pc-text"><span class="pc-name">${POSTCARD[id].emoji} ${esc(name[id])}</span>
-        ${id === 'shop' ? `<span class="pc-sub">${Number(shopMonth)}월 진열대</span>` : `<span class="count" data-count="${id}">현재 ${counts[id] ?? 0}명</span>`}
+        <span class="pc-text"><span class="pc-name">${POSTCARD[id].emoji} ${esc(name[id])} · <span class="count" data-count="${id}">현재 ${counts[id] ?? 0}명</span></span>
+        ${id === 'shop' ? `<span class="pc-sub">${Number(shopMonth)}월 진열대</span>` : ''}
         <span class="pc-desc">${esc(POSTCARD[id].desc)}</span></span>
       </button>`).join('')}</div>`,
   });

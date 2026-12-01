@@ -10,7 +10,7 @@ const KIND = { wear: '착용품', room: '방 소품', pet: '반려동물' };
 export const shopState = { state: null, cart: [] };
 const listeners = new Set();
 export const onShopState = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
-export function setShopState(st) { shopState.state = st; shopState.cart = shopState.cart.filter((id) => !st.owned.includes(id)); listeners.forEach((fn) => fn(st)); }
+export function setShopState(st) { shopState.state = st; listeners.forEach((fn) => fn(st)); }
 export async function loadShopState() { setShopState(await api('/api/shop')); return shopState.state; }
 
 const owned = (id) => !!shopState.state?.owned.includes(id);
@@ -24,7 +24,8 @@ function card(it) {
     <h3>${esc(it.name)}</h3>
     <p class="item-use">${esc(it.use)}</p>
     <p class="item-price"><span class="coin-ico" aria-hidden="true"></span>${it.price}코인</p>
-    ${own ? '<span class="item-own">보유 중</span>' : `<button class="btn btn-small${cart ? '' : ' btn-primary'}" data-toggle>${cart ? '장바구니에서 빼기' : '장바구니에 담기'}</button>`}
+    ${own ? '<span class="item-own">보유 중</span>' : ''}
+    <button class="btn btn-small${cart || own ? '' : ' btn-primary'}" data-toggle>${cart ? '장바구니에서 빼기' : own ? '선물용으로 담기' : '장바구니에 담기'}</button>
   </article>`;
 }
 
@@ -58,47 +59,101 @@ export function openDisplay(which, { onCounter } = {}) {
   return m;
 }
 
-/** 계산대: 담은 상품 · 가진 코인 · 합계 · 결제 후 남는 코인 → 결제하기 */
-export function openCounter({ onBought } = {}) {
-  let orderId = crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`;
-  let paying = false;
+/**
+ * 계산대: 담은 상품 → '내가 구매' 또는 '선물하기'
+ * - 내가 구매: 가진 코인 · 합계 · 결제 후 남는 코인 → 결제
+ * - 선물하기: 받을 사람 고르기(같은 상점에 있는 사람 / 친구 목록) → 그 사람이 이미 가진 상품은 '이미 보유 중' → '○○에게 N코인으로 선물하기'
+ * getShopPeople(): 지금 같은 상점에 있는 다른 사람들 [{ userId, nickname }]
+ */
+export function openCounter({ onBought, onGifted, getShopPeople = () => [] } = {}) {
+  const newOrder = () => crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`;
+  let orderId = newOrder(), paying = false;
+  let mode = 'buy', via = 'shop', to = null, recipOwned = new Set(), friends = null, msg = '';
   const m = openModal({ title: '계산대', label: '계산대', cls: 'shop-modal counter-modal', html: '<div data-body></div>' });
-  const paint = () => {
+  const people = () => (via === 'shop' ? getShopPeople() : friends || []);
+  const ownedFor = (id) => (mode === 'buy' ? owned(id) : recipOwned.has(id));
+  async function pick(userId) {
+    to = people().find((p) => p.userId === userId) || null;
+    recipOwned = new Set(); msg = '';
+    if (to) {
+      try { recipOwned = new Set((await api(`/api/shop/gift-check?to=${encodeURIComponent(to.userId)}&via=${via}&items=${shopState.cart.join(',')}`)).owned); } catch (e) { msg = e.message; to = null; }
+    }
+    orderId = newOrder(); paint();
+  }
+  function paint() {
     const st = shopState.state, sum = total(), after = st.coins - sum;
-    const rows = shopState.cart.map((id) => `<li data-item="${id}"><img src="${iconUrl(id)}" alt=""><span class="nm">${esc(ITEM[id].name)}<small>${KIND[ITEM[id].kind]}</small></span><b>${ITEM[id].price}</b><button class="btn btn-small" data-remove aria-label="${esc(ITEM[id].name)} 빼기">빼기</button></li>`).join('');
-    m.$('[data-body]').innerHTML = shopState.cart.length
-      ? `<ul class="receipt">${rows}</ul>
-        <dl class="sum"><dt>가진 코인</dt><dd>${st.coins}</dd><dt>합계</dt><dd>− ${sum}</dd><dt>결제 후 남는 코인</dt><dd class="${after < 0 ? 'neg' : ''}">${after}</dd></dl>
-        ${after < 0 ? `<p class="status err">코인이 ${-after}개 모자라요. 다이어리를 쓰면 코인을 받을 수 있어요.</p>` : ''}
-        <p class="status" data-status aria-live="polite"></p>
-        <div class="row"><button class="btn btn-primary" data-pay ${after < 0 ? 'disabled' : ''}>${sum}코인 결제하기</button></div>`
-      : `<p class="shop-lead">장바구니가 비어 있어요. 진열대에서 마음에 드는 물건을 담아 오세요.</p><dl class="sum"><dt>가진 코인</dt><dd>${st.coins}</dd></dl>`;
-  };
+    const blocked = shopState.cart.filter(ownedFor);
+    const rows = shopState.cart.map((id) => `<li data-item="${id}"><img src="${iconUrl(id)}" alt=""><span class="nm">${esc(ITEM[id].name)}<small>${KIND[ITEM[id].kind]}${ownedFor(id) ? ` · <b class="own-tag">이미 보유 중</b>` : ''}</small></span><b>${ITEM[id].price}</b><button class="btn btn-small" data-remove aria-label="${esc(ITEM[id].name)} 빼기">빼기</button></li>`).join('');
+    if (!shopState.cart.length) {
+      m.$('[data-body]').innerHTML = `<p class="shop-lead">장바구니가 비어 있어요. 진열대에서 마음에 드는 물건을 담아 오세요.</p><dl class="sum"><dt>가진 코인</dt><dd>${st.coins}</dd></dl>`;
+      return;
+    }
+    const tabs = `<div class="tabs counter-tabs" role="tablist"><button class="tab${mode === 'buy' ? ' on' : ''}" role="tab" aria-selected="${mode === 'buy'}" data-mode="buy">내가 구매</button><button class="tab${mode === 'gift' ? ' on' : ''}" role="tab" aria-selected="${mode === 'gift'}" data-mode="gift">선물하기</button></div>`;
+    let who = '';
+    if (mode === 'gift') {
+      const list = people();
+      who = `<div class="gift-who"><div class="tabs gift-via" role="tablist"><button class="tab${via === 'shop' ? ' on' : ''}" data-via="shop">같은 상점</button><button class="tab${via === 'friend' ? ' on' : ''}" data-via="friend">친구</button></div>
+        <p class="muted gift-hint">${via === 'shop' ? '지금 상점에 있는 사람에게 바로 선물해요. 친구가 아니어도 괜찮아요.' : '친구가 다른 곳에 있거나 오프라인이어도 선물할 수 있어요.'}</p>
+        ${via === 'friend' && friends === null ? '<p class="muted">친구 목록을 불러오는 중…</p>' : list.length ? `<ul class="gift-people">${list.map((p) => `<li><button class="btn btn-small${to?.userId === p.userId ? ' btn-primary' : ''}" data-to="${esc(p.userId)}">${esc(p.nickname)}${p.online === undefined ? '' : `<small>${p.online ? ' · 접속 중' : ' · 오프라인'}</small>`}</button></li>`).join('')}</ul>`
+          : `<p class="muted">${via === 'shop' ? '지금 상점에 다른 사람이 없어요.' : '아직 친구가 없어요.'}</p>`}</div>`;
+    }
+    const ready = mode === 'buy' || !!to;
+    const label = mode === 'buy' ? `${sum}코인 결제하기` : to ? `${esc(to.nickname)}에게 ${sum}코인으로 선물하기` : '받을 사람을 골라 주세요';
+    m.$('[data-body]').innerHTML = `${tabs}${who}<ul class="receipt">${rows}</ul>
+      <dl class="sum"><dt>가진 코인</dt><dd>${st.coins}</dd><dt>합계</dt><dd>− ${sum}</dd><dt>결제 후 남는 코인</dt><dd class="${after < 0 ? 'neg' : ''}">${after}</dd></dl>
+      ${after < 0 ? `<p class="status err">코인이 ${-after}개 모자라요. 다이어리를 쓰면 코인을 받을 수 있어요.</p>` : ''}
+      ${blocked.length && ready ? `<p class="status err">${mode === 'buy' ? '이미 보유 중인 상품은 빼고 결제해 주세요.' : `${esc(to.nickname)} 님이 이미 가진 상품은 빼고 선물해 주세요.`}</p>` : ''}
+      <p class="status${msg ? ' err' : ''}" data-status aria-live="polite">${esc(msg)}</p>
+      <div class="row"><button class="btn btn-primary" data-pay ${after < 0 || !ready || blocked.length ? 'disabled' : ''}>${label}</button></div>`;
+  }
   m.body.addEventListener('click', async (e) => {
+    const md = e.target.closest('[data-mode]');
+    if (md) { mode = md.dataset.mode; to = null; recipOwned = new Set(); msg = ''; orderId = newOrder(); return paint(); }
+    const v = e.target.closest('[data-via]');
+    if (v) {
+      via = v.dataset.via; to = null; recipOwned = new Set(); msg = '';
+      if (via === 'friend' && friends === null) { paint(); try { friends = (await api('/api/friends')).friends; } catch (err) { friends = []; msg = err.message; } }
+      return paint();
+    }
+    const t = e.target.closest('[data-to]');
+    if (t) return pick(t.dataset.to);
     if (e.target.closest('[data-remove]')) {
       const id = e.target.closest('[data-item]').dataset.item;
       shopState.cart = shopState.cart.filter((x) => x !== id);
-      orderId = crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`; // 담은 것이 바뀌면 새 주문
+      orderId = newOrder(); // 담은 것이 바뀌면 새 주문
       return paint();
     }
     const pay = e.target.closest('[data-pay]');
     if (!pay || paying) return;
-    paying = true; pay.disabled = true; pay.textContent = '결제 중…';
+    paying = true; pay.disabled = true; pay.textContent = mode === 'buy' ? '결제 중…' : '선물 보내는 중…';
     const items = [...shopState.cart];
     try {
-      const r = await api('/api/shop/checkout', { method: 'POST', body: { orderId, items } });
-      shopState.cart = [];
-      setShopState(r.state);
-      m.close();
-      onBought?.(items, r);
+      if (mode === 'buy') {
+        const r = await api('/api/shop/checkout', { method: 'POST', body: { orderId, items } });
+        shopState.cart = []; setShopState(r.state); m.close(); onBought?.(items, r);
+      } else {
+        const r = await api('/api/shop/gift', { method: 'POST', body: { orderId, items, to: to.userId, via } });
+        shopState.cart = []; setShopState(r.state); m.close(); onGifted?.(items, r.to || to);
+      }
     } catch (err) {
       if (err.data?.state) setShopState(err.data.state);
-      paying = false; paint();
-      const s = m.$('[data-status]'); if (s) { s.textContent = err.message; s.className = 'status err'; }
-      orderId = crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`;
+      if (err.data?.owned && mode === 'gift') recipOwned = new Set([...recipOwned, ...err.data.owned]);
+      paying = false; msg = err.message; orderId = newOrder(); paint();
     }
   });
   paint();
+  return m;
+}
+
+/** 선물을 보낸 뒤 안내 */
+export function openGifted(items, to) {
+  const m = openModal({
+    title: '선물을 보냈어요', label: '선물 완료', cls: 'shop-modal',
+    html: `<div class="bought">${items.map((id) => `<figure><img src="${iconUrl(id)}" alt=""><figcaption>${esc(ITEM[id].name)}</figcaption></figure>`).join('')}</div>
+      <p class="shop-lead">${esc(to.nickname)} 님의 보관함에 넣었어요. 착용하거나 방에 놓는 건 ${esc(to.nickname)} 님이 직접 골라요. 남은 코인 <b>${shopState.state.coins}</b>개.</p>
+      <div class="row"><button class="btn" data-ok>확인</button></div>`,
+  });
+  m.$('[data-ok]').addEventListener('click', () => m.close());
   return m;
 }
 

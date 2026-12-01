@@ -3,11 +3,14 @@
 // - 다이어리 보상: 그날 처음 저장에 성공했을 때 한 번 (ref = diary:날짜). 조건이 겹치면 가장 큰 보상 하나 (shared/shop.js)
 // - 결제: 한 사람의 결제는 한 번에 하나씩(잠금) → 잔액 확인·차감·소유 기록을 함께. 보유 중인 상품은 다시 살 수 없음
 // - 월 한정은 그달(한국 시간)에만 살 수 있고, 산 물건은 다음 달에도 계속 씀
+// - 선물: 같은 상점에 있는 사람 또는 친구에게. 보낸 사람 코인 차감 + 받은 사람 보관함 + 선물 기록을 한 묶음(트랜잭션)으로 →
+//   하나라도 실패하면 코인도 줄지 않음. 보낸 사람·받는 사람을 함께 잠가 동시에 같은 상품을 선물해도 한 건만 성공
 import crypto from 'node:crypto';
 import express from 'express';
 import { getDb, nowIso } from './db.js';
 import { requireUser, wrap, parseAvatar, saveAvatar } from './auth.js';
-import { setAvatarLive } from './realtime.js';
+import { setAvatarLive, together, notifyUser } from './realtime.js';
+import { areFriends } from './friends.js';
 import { ITEM, onSale, ROOM_SPOTS, SPOT_LABEL, diaryReward } from '../public/js/shared/shop.js';
 import { avatarOf } from '../public/js/shared/avatar.js';
 import { now, kstDate } from './kst.js';
@@ -77,8 +80,10 @@ const withLock = async (key, fn) => {
   try { return await p; } finally { if (locks.get(key) === p) locks.delete(key); }
 };
 
+const withLocks = (keys, fn) => [...new Set(keys)].sort().reduceRight((next, k) => () => withLock(k, next), fn)();
+
 export const shopRouter = express.Router();
-shopRouter.use(['/shop', '/me/wear', '/me/pet', '/room/place'], requireUser, express.json());
+shopRouter.use(['/shop', '/me/wear', '/me/pet', '/room/place', '/gifts'], requireUser, express.json());
 
 shopRouter.get('/shop', wrap(async (req, res) => {
   await withLock(req.user.id, () => backfillRewards(req.user.id));
@@ -104,14 +109,103 @@ shopRouter.post('/shop/checkout', wrap(async (req, res) => {
     const total = ids.reduce((s, id) => s + ITEM[id].price, 0);
     const coins = await balanceOf(req.user.id);
     if (coins < total) return { status: 409, body: { message: `코인이 ${total - coins}개 모자라요.`, coins, total } };
-    await ledger(req.user.id, 'purchase', -total, `order:${orderId}`);
-    const t = nowIso();
-    for (const id of ids) await db.run('INSERT INTO owned_items (user_id, item_id, price, bought_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', [req.user.id, id, ITEM[id].price, t]);
+    try {
+      await db.tx(async (t) => {
+        const d = await t.run('INSERT INTO coin_ledger (id, user_id, kind, amount, ref, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING', [crypto.randomUUID(), req.user.id, 'purchase', -total, `order:${orderId}`, nowIso()]);
+        if (!d.changes) throw Object.assign(new Error('repeated'), { code: 'repeated' });
+        for (const id of ids) {
+          const r = await t.run("INSERT INTO owned_items (user_id, item_id, price, bought_at, source) VALUES (?, ?, ?, ?, 'buy') ON CONFLICT DO NOTHING", [req.user.id, id, ITEM[id].price, nowIso()]);
+          if (!r.changes) throw Object.assign(new Error('owned'), { code: 'owned', id });
+        }
+      });
+    } catch (e) {
+      if (e.code === 'repeated') return { status: 200, body: { ok: true, repeated: true } };
+      if (e.code === 'owned') return { status: 409, body: { message: `이미 보유 중이에요: ${ITEM[e.id].name}` } };
+      throw e;
+    }
     const placedNow = [];
     for (const id of ids) if (ITEM[id].kind === 'room' && (await place(req.user.id, id))) placedNow.push(id); // 산 소품은 방의 빈자리에 바로
     return { status: 200, body: { ok: true, total, placedNow } };
   });
   res.status(out.status).json({ ...out.body, state: await stateOf(req.user) });
+}));
+
+// ── 선물 ──
+/** 받을 사람 확인: via 'shop' = 지금 나와 같은 상점에 있음, via 'friend' = 친구 (다른 곳·오프라인이어도 됨) */
+async function giftTarget(me, to, via) {
+  if (!to || to === me) return { error: '나에게는 선물할 수 없어요. 내가 구매를 골라 주세요.' };
+  const u = await getDb().get('SELECT id, nickname FROM users WHERE id = ?', [to]);
+  if (!u) return { error: '받을 사람을 찾을 수 없어요.' };
+  if (via === 'shop' ? !together(me, to, 'shop') : via === 'friend' ? !(await areFriends(me, to)) : true) {
+    return { error: via === 'shop' ? '받을 사람이 지금 상점에 없어요. 친구라면 친구 목록에서 골라 주세요.' : '친구에게만 선물할 수 있어요.' };
+  }
+  return { user: u };
+}
+const ownedOf = async (userId, ids) => new Set((await getDb().all('SELECT item_id FROM owned_items WHERE user_id = ?', [userId])).map((r) => r.item_id).filter((id) => ids.includes(id)));
+
+// 선물 전에: 받을 사람이 이미 가진 상품 (그 상품들만 알려 줌)
+shopRouter.get('/shop/gift-check', wrap(async (req, res) => {
+  const ids = String(req.query.items || '').split(',').filter((id) => ITEM[id]);
+  const t = await giftTarget(req.user.id, String(req.query.to || ''), String(req.query.via || ''));
+  if (t.error) return res.status(409).json({ message: t.error });
+  res.json({ nickname: t.user.nickname, owned: [...(await ownedOf(t.user.id, ids))] });
+}));
+
+// 선물하기: { orderId, items, to, via } — 같은 orderId는 한 번만, 실패하면 코인이 줄지 않음
+shopRouter.post('/shop/gift', wrap(async (req, res) => {
+  const me = req.user.id;
+  const ids = [...new Set((Array.isArray(req.body?.items) ? req.body.items : []).map(String))];
+  const orderId = String(req.body?.orderId || '').slice(0, 64), to = String(req.body?.to || ''), via = String(req.body?.via || '');
+  if (!ids.length || !orderId) return res.status(400).json({ message: '담은 상품이 없어요.' });
+  const out = await withLocks([me, to], async () => {
+    const db = getDb();
+    if (await db.get('SELECT 1 AS x FROM coin_ledger WHERE user_id = ? AND ref = ?', [me, `gift:${orderId}`])) return { status: 200, body: { ok: true, repeated: true } };
+    const t = await giftTarget(me, to, via);
+    if (t.error) return { status: 409, body: { message: t.error } };
+    const month = kstMonth();
+    for (const id of ids) {
+      if (!ITEM[id]) return { status: 400, body: { message: '없는 상품이에요.' } };
+      if (!onSale(id, month)) return { status: 409, body: { message: `${ITEM[id].name}은(는) ${ITEM[id].month}월 한정 상품이라 지금은 살 수 없어요.` } };
+    }
+    const dup = [...(await ownedOf(to, ids))];
+    if (dup.length) return { status: 409, body: { message: `${t.user.nickname} 님이 이미 보유 중이에요: ${dup.map((id) => ITEM[id].name).join(', ')}`, owned: dup } };
+    const total = ids.reduce((s, id) => s + ITEM[id].price, 0);
+    const coins = await balanceOf(me);
+    if (coins < total) return { status: 409, body: { message: `코인이 ${total - coins}개 모자라요.`, coins, total } };
+    const gifts = ids.map((id) => ({ id: crypto.randomUUID(), item: id }));
+    try {
+      await db.tx(async (x) => {
+        const at = nowIso();
+        const d = await x.run('INSERT INTO coin_ledger (id, user_id, kind, amount, ref, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING', [crypto.randomUUID(), me, 'gift_sent', -total, `gift:${orderId}`, at]);
+        if (!d.changes) throw Object.assign(new Error('repeated'), { code: 'repeated' });
+        for (const g of gifts) {
+          const r = await x.run("INSERT INTO owned_items (user_id, item_id, price, bought_at, source) VALUES (?, ?, ?, ?, 'gift') ON CONFLICT DO NOTHING", [to, g.item, ITEM[g.item].price, at]);
+          if (!r.changes) throw Object.assign(new Error('owned'), { code: 'owned', id: g.item }); // 그사이 다른 선물로 생김 → 전부 취소
+          await x.run('INSERT INTO gifts (id, from_user, to_user, item_id, order_id, price, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [g.id, me, to, g.item, orderId, ITEM[g.item].price, at]);
+        }
+      });
+    } catch (e) {
+      if (e.code === 'repeated') return { status: 200, body: { ok: true, repeated: true } };
+      if (e.code === 'owned') return { status: 409, body: { message: `${t.user.nickname} 님이 이미 보유 중이에요: ${ITEM[e.id].name}`, owned: [e.id] } };
+      throw e;
+    }
+    // 접속 중이면 바로 작은 알림 (본 뒤 seen 처리). 오프라인이면 다음 접속 때 /api/gifts/unseen으로
+    notifyUser(to, 'gift', { gifts: gifts.map((g) => ({ id: g.id, itemId: g.item, itemName: ITEM[g.item].name, from: req.user.nickname })) });
+    return { status: 200, body: { ok: true, total, to: { userId: to, nickname: t.user.nickname } } };
+  });
+  res.status(out.status).json({ ...out.body, state: await stateOf(req.user) });
+}));
+
+// 받은 선물 중 아직 알림을 보지 않은 것 (보낸 사람의 지금 닉네임)
+shopRouter.get('/gifts/unseen', wrap(async (req, res) => {
+  const rows = await getDb().all(`SELECT g.id, g.item_id, g.created_at, u.nickname FROM gifts g JOIN users u ON u.id = g.from_user
+    WHERE g.to_user = ? AND g.seen_at IS NULL ORDER BY g.created_at`, [req.user.id]);
+  res.json({ gifts: rows.filter((r) => ITEM[r.item_id]).map((r) => ({ id: r.id, itemId: r.item_id, itemName: ITEM[r.item_id].name, from: r.nickname, at: r.created_at })) });
+}));
+shopRouter.post('/gifts/seen', wrap(async (req, res) => {
+  const ids = (Array.isArray(req.body?.ids) ? req.body.ids : []).map(String).slice(0, 50);
+  for (const id of ids) await getDb().run('UPDATE gifts SET seen_at = ? WHERE id = ? AND to_user = ? AND seen_at IS NULL', [nowIso(), id, req.user.id]);
+  res.json({ ok: true });
 }));
 
 const owns = async (userId, id) => !!(await getDb().get('SELECT 1 AS x FROM owned_items WHERE user_id = ? AND item_id = ?', [userId, id]));

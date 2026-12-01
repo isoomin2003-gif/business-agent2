@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { Server } from 'socket.io';
-import { PLACES, OUTDOOR, routeTo, positionAt } from '../public/js/shared/places.js';
+import { PLACES, OUTDOOR, STAR_PLACES, CHAT_PLACES, routeTo, positionAt } from '../public/js/shared/places.js';
 import { COOKIE, parseCookieHeader, userFromToken, hashToken } from './auth.js';
 import { createRadio } from './radio.js';
 import { discover } from './discover.js';
@@ -29,6 +29,12 @@ export function isUserIn(userId, place) {
 }
 
 export function getStar(id) { return stars.get(id); }
+/** 이 계정의 아바타가 지금 있는 장소들 (탭이 여러 개면 여러 곳) */
+export function placesOf(userId) { return OUTDOOR.filter((p) => isUserIn(userId, p)); }
+/** 두 계정이 지금 같은 장소에 함께 있는지 (친구 신청·같은 상점 선물 확인용) */
+export function together(a, b, place = null) { return (place ? [place] : OUTDOOR).some((p) => isUserIn(a, p) && isUserIn(b, p)); }
+/** 접속 중인지 (탭·기기 하나라도 연결돼 있으면) */
+export function isOnline(userId) { return presence.has(`u:${userId}`); }
 
 // ───────────── 전체 접속자 수 ─────────────
 // 사람 단위로 셈: 계정(게스트 포함)은 user id, 아직 입장 전인 첫 방문자는 브라우저마다 정한 방문자 id.
@@ -74,9 +80,10 @@ function mergeVisitor(visitor, userKey) {
 }
 
 /** 로그인·로그아웃으로 바뀐 세션의 실시간 연결을 끊음 (그 브라우저는 새 세션으로 다시 연결) */
-export function dropSessionSockets(token) {
+export function dropSessionSockets(token) { dropSessionHash(hashToken(String(token))); }
+/** 세션 해시로 실시간 연결 끊기 (비밀번호 재설정으로 모든 세션을 끝낼 때) */
+export function dropSessionHash(h) {
   if (!io) return;
-  const h = hashToken(String(token));
   for (const [, s] of io.of('/').sockets) if (s.data.sessionHash === h) s.disconnect(true);
 }
 
@@ -180,6 +187,7 @@ export function renameLive(userId, nickname) {
 }
 
 export function notifyUser(userId, event, data) {
+  if (!io) return;
   for (const [, s] of io.of('/').sockets) if (s.data.user?.id === userId) s.emit(event, data);
 }
 
@@ -199,7 +207,7 @@ export function setupRealtime(server) {
     io.to('rooftop').emit('radio', { ...snap, kind });
   });
   radio.begin();
-  OUTDOOR.forEach(scheduleStar);
+  STAR_PLACES.forEach(scheduleStar);
 
   // 세션이 없는 첫 방문자도 연결은 받아 접속자 수에 넣음 (장소 입장·대화 등은 세션이 있어야 함)
   io.use((socket, next) => {
@@ -274,13 +282,14 @@ export function setupRealtime(server) {
     });
 
     socket.on('chat', (data, cb) => {
-      if (socket.data.place !== 'rooftop') return cb?.({ ok: false, message: '대화는 옥상에서만 할 수 있어요.' });
+      const chatPlace = socket.data.place;
+      if (!CHAT_PLACES.includes(chatPlace)) return cb?.({ ok: false, message: '대화는 옥상과 상점에서 할 수 있어요.' });
       const text = String(data?.text ?? '').replace(/\s+/g, ' ').trim();
       if (!text) return cb?.({ ok: false });
       if (graphemeLength(text) > CHAT_MAX) return cb?.({ ok: false, message: `한 번에 ${CHAT_MAX}자까지 말할 수 있어요.` });
       if (Date.now() - lastChat < 700) return cb?.({ ok: false, message: '조금 천천히 말해 주세요.' });
       lastChat = Date.now();
-      io.to('rooftop').emit('chat', { sid: socket.id, text, at: Date.now() });
+      io.to(chatPlace).emit('chat', { sid: socket.id, text, at: Date.now() });
       cb?.({ ok: true });
     });
 

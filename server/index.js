@@ -11,6 +11,8 @@ import { memoryRouter } from './memory.js';
 import { wishRouter } from './wishes.js';
 import { chatRouter } from './chat.js';
 import { shopRouter } from './shop.js';
+import { friendsRouter } from './friends.js';
+import { recoveryRouter } from './recovery.js';
 import { newsRouter, startNewsScheduler, catchUp } from './news.js';
 import { setNow, resetClock, now as clockNow } from './kst.js';
 import { setupRealtime, counts, onlineCount, fireStar, getRadio, renameLive, setAvatarLive, dropSessionSockets } from './realtime.js';
@@ -18,7 +20,7 @@ import { TRACKS } from './tracks.js';
 import { loadLibrary, addedTracks, getTrack } from './library.js';
 import { compose, precheck, mySongs, getSong, songStorageKey } from './compose.js';
 import { COMPOSE_LIMIT } from '../public/js/shared/limits.js';
-import { OUTDOOR } from '../public/js/shared/places.js';
+import { STAR_PLACES } from '../public/js/shared/places.js';
 
 const db = await initDb();
 const storage = await initStorage();
@@ -187,10 +189,12 @@ app.use('/api', wishRouter);
 app.use('/api', chatRouter);
 app.use('/api', newsRouter);
 app.use('/api', shopRouter);
+app.use('/api', friendsRouter);
+app.use('/api', recoveryRouter);
 // ── 발표 시연용 (ADMIN_KEY 필요) ──
 app.post('/api/admin/star', requireAdmin, express.json(), (req, res) => {
   const place = req.body?.place;
-  if (!OUTDOOR.includes(place)) return res.status(400).json({ message: 'place는 rooftop 또는 park' });
+  if (!STAR_PLACES.includes(place)) return res.status(400).json({ message: 'place는 rooftop 또는 park' });
   res.json({ ok: true, star: fireStar(place) });
 });
 app.post('/api/admin/radio/fast-forward', requireAdmin, express.json(), (req, res) => {
