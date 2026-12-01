@@ -23,6 +23,8 @@ import { COMPOSE_LIMIT } from '../public/js/shared/limits.js';
 import { STAR_PLACES } from '../public/js/shared/places.js';
 
 const db = await initDb();
+// 임시: 배포 점검용 게스트 2명 정리 (게스트이고 오늘 만든 것만, 친구 관계도 함께 지워짐)
+await db.run("DELETE FROM users WHERE nickname IN ('점검상점A9', '점검상점B9') AND account_key IS NULL AND created_at >= '2026-12-01'").catch((e) => console.warn('[cleanup]', e.message));
 const storage = await initStorage();
 const libCount = await loadLibrary(); // 신청되어 라디오에 추가된 곡
 console.log(`[radio] 추가된 곡 ${libCount}개 불러옴`);
