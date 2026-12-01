@@ -697,3 +697,17 @@ textarea#d-text { font-size: 18px; line-height: 1.8; }
 /* 원리 기사의 2D 삽화: 잘리지 않게 흰 바탕에 맞춰 넣음 */
 .np-figure.illust .np-photo { background: #fff; }
 .np-figure.illust .np-photo img { object-fit: contain; }
+
+/* 설명서 상점 쪽: 다이어리 작성 보상 표 (조건 왼쪽 · 코인 오른쪽, 긴 조건만 줄바꿈, 금액은 한 줄) */
+.m-reward { margin: 12px 0 0; padding: 10px 12px 12px; background: #efe3c8; border-radius: 6px; color: #4a3428; }
+.m-reward h3 { margin: 0 0 4px; font-family: var(--font-pixel); font-size: 15px; font-weight: 400; color: #4a2a2c; }
+.m-reward p { margin: 0; font-family: var(--font-read); font-size: 15px; line-height: 1.5; word-break: keep-all; overflow-wrap: break-word; }
+.m-reward table { width: 100%; border-collapse: collapse; margin: 8px 0; font-family: var(--font-read); font-size: 15px; line-height: 1.45; }
+.m-reward th { font-family: var(--font-pixel); font-size: 12px; font-weight: 400; color: #7b5a4a; padding: 0 0 4px; border-bottom: 2px solid #cdb990; }
+.m-reward th:first-child, .m-reward td:first-child { text-align: left; word-break: keep-all; overflow-wrap: break-word; }
+.m-reward th:last-child, .m-reward td:last-child { text-align: right; white-space: nowrap; width: 1%; padding-left: 14px; }
+.m-reward td { padding: 6px 0; border-bottom: 1px dashed #d6c39c; vertical-align: top; }
+.m-reward td:last-child { font-weight: 700; color: #a2481f; }
+.m-reward tbody tr:last-child td { border-bottom: 0; }
+.m-reward .m-reward-foot { font-size: 13.5px; color: #6a5040; }
+@media (max-width: 360px) { .m-reward table { font-size: 14px; } .m-reward th:last-child, .m-reward td:last-child { padding-left: 8px; } .m-reward { padding: 10px 10px 12px; } }

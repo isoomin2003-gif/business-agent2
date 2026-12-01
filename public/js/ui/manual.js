@@ -3,7 +3,7 @@
 // - 아래 화살표로 넘기거나 오른쪽 책갈피(내 방 → 옥상 → 공원 → 상점)로 바로 이동
 // - 물건 그림은 실제 장면을 그리는 코드로 그린 뒤 잘라 써서, 화면에서 보는 모습과 똑같음
 import { openModal } from './modal.js';
-import { iconUrl } from '../shared/shop.js';
+import { iconUrl, REWARD } from '../shared/shop.js';
 import { iconSvg } from '../render/icons.js';
 import { rect, disc, glow, rng, stars } from '../render/pixel.js';
 import { room } from '../scenes/room.js';
@@ -37,6 +37,22 @@ function crop(id, r, height = 64) {
 }
 const imgPic = (id, size = 56) => { const im = document.createElement('img'); im.className = 'm-pic m-item'; im.src = iconUrl(id); im.alt = ''; im.style.width = `${size}px`; im.style.height = `${size}px`; im.style.objectFit = 'contain'; return im; };
 const svgPic = (name, size = 56) => { const d = document.createElement('div'); d.className = 'm-pic m-svg'; d.innerHTML = iconSvg(name, size); return d; };
+
+// 다이어리 작성 보상 안내: 조건(왼쪽)과 코인(오른쪽). 금액은 실제 지급 규칙(shared/shop.js의 REWARD)에서 그대로 가져옴
+const rewardGuide = () => `<section class="m-reward" aria-labelledby="m-reward-h">
+  <h3 id="m-reward-h">다이어리 작성 보상</h3>
+  <p>그날의 다이어리를 처음 저장하면 코인을 받아요.</p>
+  <table>
+    <thead><tr><th scope="col">작성 조건</th><th scope="col">보상</th></tr></thead>
+    <tbody>
+      <tr><td>첫 다이어리를 쓴&nbsp;날</td><td>${REWARD.first}코인</td></tr>
+      <tr><td>연속 작성 7일째 · 14일째 · 21일째 등&nbsp;7일마다</td><td>${REWARD.streak7}코인</td></tr>
+      <tr><td>그달의 첫 다이어리를 쓴&nbsp;날</td><td>${REWARD.monthFirst}코인</td></tr>
+      <tr><td>그 밖에 다이어리를 쓴&nbsp;날</td><td>${REWARD.daily}코인</td></tr>
+    </tbody>
+  </table>
+  <p class="m-reward-foot">여러 조건이 겹치면 가장 큰 보상 하나만 받아요. 이미 쓴 일기를 수정해도 코인은 추가되지 않아요.</p>
+</section>`;
 
 const PAGES = [
   {
@@ -79,7 +95,7 @@ const PAGES = [
       [() => svgPic('coin'), '계산대', '가진 코인 · 합계 · 결제 후 남는 코인을 보고 결제'],
       [() => svgPic('bag'), '가방 (오른쪽 위)', '산 물건 착용하기 · 방에 놓기 · 반려동물 데리고 다니기'],
     ],
-    note: '코인은 그날 다이어리를 처음 저장하면 받아요: 첫 다이어리 10 · 매일 1 · 그달 첫 기록 5 · 7일 연속(7·14·21일째…) 8. 겹치면 가장 큰 보상 하나만, 고쳐 저장하면 다시 받지 않아요.',
+    extra: rewardGuide, // 다이어리 작성 보상 표
   },
 ];
 export const MANUAL_PAGES = PAGES.map((p) => p.title);
@@ -148,7 +164,7 @@ export async function openManual(start = 0) {
     const el = m.$('.m-page');
     // 쪽마다 글 양이 달라도 책 크기·버튼 위치는 그대로: 본문(m-scroll)만 안에서 스크롤
     el.innerHTML = `<div class="m-deco" aria-hidden="true"></div><h2 class="m-title">${p.title}</h2><div class="m-rule" aria-hidden="true"><i></i></div>
-      <div class="m-scroll" tabindex="0" aria-label="${p.title} 설명"><p class="m-lead">${p.lead}</p><ul class="m-items"></ul>${p.note ? `<p class="m-note">${p.note}</p>` : ''}</div>
+      <div class="m-scroll" tabindex="0" aria-label="${p.title} 설명"><p class="m-lead">${p.lead}</p><ul class="m-items"></ul>${p.note ? `<p class="m-note">${p.note}</p>` : ''}${p.extra ? p.extra() : ''}</div>
       <div class="m-foot"><button class="m-arrow" data-prev aria-label="이전 쪽">←</button><span class="m-num">${page + 1} / ${PAGES.length}</span><button class="m-arrow" data-next aria-label="다음 쪽">→</button></div>`;
     const ul = el.querySelector('.m-items');
     for (const [pic, name, text] of p.items) {
