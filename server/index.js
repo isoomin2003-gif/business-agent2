@@ -21,8 +21,6 @@ import { COMPOSE_LIMIT } from '../public/js/shared/limits.js';
 import { OUTDOOR } from '../public/js/shared/places.js';
 
 const db = await initDb();
-// 임시: 배포 점검용 게스트 1명 정리 (게스트이고 오늘 만든 것만)
-await db.run("DELETE FROM users WHERE nickname = '점검책장m8' AND account_key IS NULL AND created_at >= '2026-12-01'").catch((e) => console.warn('[cleanup]', e.message));
 const storage = await initStorage();
 const libCount = await loadLibrary(); // 신청되어 라디오에 추가된 곡
 console.log(`[radio] 추가된 곡 ${libCount}개 불러옴`);
