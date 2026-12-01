@@ -180,3 +180,24 @@ test('이미 발행된 예전 호(요약·이미지 없음, 예전 방식으로 
   for (const a of before) { assert.equal(byDate[a.issueDate].title, a.title); assert.equal(byDate[a.issueDate].body, a.body); }
 });
 
+
+test('가판대 빨간 숫자 = 그달의 안 읽은 호: 첫 호 2→1, 같은 호 다시 1, 둘째 호 0, 다시 불러와도 0, 남의 호는 표시 못 함', async () => {
+  const g = await guest(), other = await guest();
+  await talk(g, '2026-11-02T10:00:00', '호수 사진을 찍었는데 불빛이 번졌어');
+  await talk(g, '2026-11-10T10:00:00', '할머니 집에서 듣던 옛날 노래가 생각나');
+  await clock('2026-11-16T12:00:00+09:00');
+  const list = () => g.news().then((r) => r.body.months[11]);
+  const unread = (l) => l.filter((a) => !a.read).length;
+  let l = await list();
+  assert.equal(l.length, 2); assert.equal(unread(l), 2);
+  const [first, second] = l;
+  assert.equal((await other.call(`/api/news/${first.id}/read`, 'POST')).status, 404); // 다른 계정의 호
+  assert.equal(unread(await list()), 2);
+  assert.equal((await g.call(`/api/news/${first.id}/read`, 'POST')).status, 200);
+  assert.equal(unread(await list()), 1);
+  await g.call(`/api/news/${first.id}/read`, 'POST'); // 같은 호를 다시 열어도
+  assert.equal(unread(await list()), 1);
+  await g.call(`/api/news/${second.id}/read`, 'POST');
+  l = await list();
+  assert.equal(unread(l), 0); assert.equal((await g.news()).body.unread, 0);
+});

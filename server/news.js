@@ -328,8 +328,18 @@ newsRouter.get('/news', wrap(async (req, res) => {
   const done = await Promise.race([job.then(() => true), new Promise((r) => setTimeout(() => r(false), Number(req.query.wait ?? 12000)))]);
   const rows = await getDb().all("SELECT * FROM newspapers WHERE user_id = ? AND status = 'published' AND publish_at <= ? ORDER BY issue_date DESC", [req.user.id, new Date(now()).toISOString()]);
   const months = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i + 1, []]));
-  for (const r of rows) { const a = articleJson(r); months[a.month].push(a); }
+  // 읽음 표시: 이 계정이 본문을 연 호 (배지 = 그달의 안 읽은 호 수)
+  const read = new Set((await getDb().all('SELECT newspaper_id FROM news_reads WHERE user_id = ?', [req.user.id])).map((x) => x.newspaper_id));
+  for (const r of rows) { const a = articleJson(r); a.read = read.has(a.id); months[a.month].push(a); }
   // 발행 시각이 지났는데 아직 만드는 중인 호가 있으면 알려 줌
   const waiting = !done || (await pendingWeeks(req.user.id, 5)).some((w) => publishAtOf(w.week_start) <= now());
-  res.json({ months, total: rows.length, printing: waiting });
+  res.json({ months, total: rows.length, unread: rows.length - rows.filter((r) => read.has(r.id)).length, printing: waiting });
+}));
+
+// 본문을 정상적으로 연 호를 읽음으로 (같은 호를 다시 열어도 한 줄). 내 계정의 발행된 호만
+newsRouter.post('/news/:id/read', wrap(async (req, res) => {
+  const row = await getDb().get("SELECT id FROM newspapers WHERE id = ? AND user_id = ? AND status = 'published' AND publish_at <= ?", [String(req.params.id), req.user.id, new Date(now()).toISOString()]);
+  if (!row) return res.status(404).json({ error: 'not_found', message: '읽을 수 있는 신문이 없어요.' });
+  await getDb().run('INSERT INTO news_reads (user_id, newspaper_id, read_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', [req.user.id, row.id, nowIso()]);
+  res.json({ ok: true, id: row.id });
 }));

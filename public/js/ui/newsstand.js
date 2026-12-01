@@ -41,12 +41,22 @@ export async function openNewsstand() {
       <div class="stand" style="aspect-ratio:${W}/${H}">
         <img src="${IMG}" alt="1월부터 12월까지 칸이 있는 신문 가판대" draggable="false">
         ${Array.from({ length: 12 }, (_, i) => {
-          const month = i + 1, s = slot(month), n = data.months[month].length;
-          return `<button class="stand-slot" data-m="${month}" style="left:${pct(s.x, W)};top:${pct(s.y, H)};width:${pct(s.w, W)};height:${pct(s.h, H)}" aria-label="${month}월 신문 ${n ? `${n}부` : '없음'}">${n ? `<span class="stand-count">${n}</span>` : ''}</button>`;
+          const month = i + 1, s = slot(month), n = data.months[month].length, unread = data.months[month].filter((x) => !x.read).length;
+          // 빨간 배지 = 이 계정이 아직 본문을 열지 않은 그달의 호 수 (0이면 숨김)
+          return `<button class="stand-slot" data-m="${month}" style="left:${pct(s.x, W)};top:${pct(s.y, H)};width:${pct(s.w, W)};height:${pct(s.h, H)}" aria-label="${month}월 신문 ${n ? `${n}부${unread ? `, 안 읽은 신문 ${unread}부` : ''}` : '없음'}">${unread ? `<span class="stand-count">${unread}</span>` : ''}</button>`;
         }).join('')}
       </div>
       <p class="hint-line">매주 일요일 저녁 6시, 지난 일요일~토요일의 대화에서 고른 기사 한 편이 발행일의 달 칸에 꽂혀요.${data.printing ? ' <b>지금 이번 호를 인쇄하고 있어요. 잠시 뒤 다시 열어 보세요.</b>' : ''}</p>`;
     m.body.querySelectorAll('.stand-slot').forEach((b) => { b.onclick = () => reader(Number(b.dataset.m), 0); });
+  }
+
+  /** 읽음 표시: 화면의 숫자는 바로 줄이고, 서버 저장에 실패하면 되돌림 (가판대가 열려 있으면 다시 그림) */
+  function markRead(a) {
+    a.read = true;
+    api(`/api/news/${encodeURIComponent(a.id)}/read`, { method: 'POST' }).catch(() => {
+      a.read = false;
+      if (m.el.isConnected && m.body.querySelector('.stand')) stand();
+    });
   }
 
   function reader(month, idx) {
@@ -88,6 +98,7 @@ export async function openNewsstand() {
       m.body.querySelector('[data-a=newer]').onclick = () => reader(month, idx - 1);
       m.body.querySelector('[data-a=older]').onclick = () => reader(month, idx + 1);
       m.body.querySelectorAll('[data-y]').forEach((b) => { b.onclick = () => reader(month, list.findIndex((x) => x.year === Number(b.dataset.y))); });
+      if (!a.read && m.body.querySelector('.np-body p')) markRead(a); // 본문이 정상적으로 열렸으면 그 호를 읽음으로
     }
     m.body.querySelector('[data-a=stand]').onclick = stand;
     m.body.scrollTop = 0; m.el.scrollTop = 0;
