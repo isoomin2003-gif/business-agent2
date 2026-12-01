@@ -15,7 +15,7 @@ function bottomThumb(avatar, w = 84, h = 62) {
   const hi = avatarHi(avatar); if (!hi) return null;
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
   const c = cv.getContext('2d'); c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high';
-  c.drawImage(hi, 30, 300, 180, 160, 0, 0, w, h); // 틀의 x 30~210, y 300~460 (밑단~신발)
+  c.drawImage(hi, 30, hi.height - 160, 180, 160, 0, 0, w, h); // 틀의 x 30~210, 밑단~신발 (아래에서 160px)
   return cv;
 }
 

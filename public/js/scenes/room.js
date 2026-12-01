@@ -2,6 +2,7 @@
 import { rect, glow } from '../render/pixel.js';
 import { drawBackdrop, redrawParts, drawRotatedDisc, drawColoredBooks } from '../render/backdrops.js';
 import { isPlaying, cdAngle } from '../audio/roommusic.js';
+import { drawRoomItems } from '../render/roomitems.js';
 
 // 그림 속 CD 플레이어(창문 바로 오른쪽): 몸체·CD 중심·반지름 (320×180 좌표)
 const CD = { x: 104, y: 57, w: 24, h: 23, cx: 115.5, cy: 67, r: 8.2 };
@@ -11,6 +12,7 @@ export const room = {
   background(c, ctx) {
     drawBackdrop(c, 'room');
     drawColoredBooks(c, ctx?.bookMonths || []); // 올해 기록이 있는 달의 책만 색 (1~12월 고정 자리)
+    drawRoomItems(c, ctx?.placed, ctx?.redraw); // 상점에서 산 소품 (벽 · 책장 위·창턱 · 바닥)
   },
   animate(c, t) {
     // CD: 재생 중에는 그림 속 CD가 천천히 돌고, 멈추면 그 각도에서 정지

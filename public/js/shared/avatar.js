@@ -1,3 +1,4 @@
+import { ITEM } from './shop.js';
 // 아바타 꾸미기 선택지 (서버·브라우저 공통). 머리 6 × 맨투맨 6 × 하의 2 = 72가지, 모두 무료
 export const HAIRS = ['짧은 가르마', '둥근 숏컷', '곱슬 숏컷', '턱선 단발', '어깨까지 오는 생머리', '낮은 묶음머리'];
 export const TOPS = [
@@ -19,7 +20,14 @@ const pick = (v, n) => { const i = Number(v); return Number.isInteger(i) && i >=
 export function validAvatar(a) {
   if (!a || typeof a !== 'object') return null;
   const hair = pick(a.hair, HAIRS.length), top = pick(a.top, TOPS.length), bottom = pick(a.bottom, BOTTOMS.length);
-  return hair === null || top === null || bottom === null ? null : { hair, top, bottom };
+  if (hair === null || top === null || bottom === null) return null;
+  const out = { hair, top, bottom };
+  // 상점에서 산 착용품(자리마다 하나)과 데리고 다니는 반려동물 — 보유 여부는 서버가 저장할 때 확인
+  const slots = new Set();
+  const wear = (Array.isArray(a.wear) ? a.wear : []).map(String).filter((id) => ITEM[id]?.kind === 'wear' && !slots.has(ITEM[id].slot) && slots.add(ITEM[id].slot));
+  if (wear.length) out.wear = wear;
+  if (a.pet && ITEM[a.pet]?.kind === 'pet') out.pet = String(a.pet);
+  return out;
 }
 
 /** 그릴 때: 저장한 적 없거나 잘못된 값이면 기본 착장 */

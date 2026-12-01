@@ -9,9 +9,49 @@ const PAL = {
   H: '#c4687a', h: '#8f4656', D: '#ffe08a', // 집
   S: '#3a3446', s: '#6d6680', L: '#7ee08a', // 라디오
   F: '#3f8a52', f: '#2b6a3c', N: '#6b4429', // 나무
+  Y: '#ffd36e', Z: '#e0a63a', z: '#fff3c4', // 코인
+  B: '#c98a5a', V: '#9a6440', v: '#f0c48c', // 가방
 };
 
 const MAPS = {
+  // 금빛 코인
+  coin: [
+    '................',
+    '.....kkkkkk.....',
+    '...kkYYYYYYkk...',
+    '..kYYzzYYYYYZk..',
+    '..kYzYYkkYYYZk..',
+    '.kYYzYkYYkYYYZk.',
+    '.kYYYYkYYYYYYZk.',
+    '.kYYYYkYYYYYYZk.',
+    '.kYYYYkYYYYYYZk.',
+    '.kYYYYkYYkYYYZk.',
+    '..kYYYYkkYYYZk..',
+    '..kYYYYYYYYZZk..',
+    '...kkZZZZZZkk...',
+    '.....kkkkkk.....',
+    '................',
+    '................',
+  ],
+  // 소지품 가방 (가죽 손가방)
+  bag: [
+    '................',
+    '.....kkkkkk.....',
+    '....kk....kk....',
+    '....k......k....',
+    '..kkkkkkkkkkkk..',
+    '.kBBBBBBBBBBBBk.',
+    '.kBvvvvvvvvvvBk.',
+    '.kBBBBBkkBBBBBk.',
+    '.kBBBBkYYkBBBBk.',
+    '.kBBBBBkkBBBBBk.',
+    '.kBBBBBBBBBBBBk.',
+    '.kVBBBBBBBBBBVk.',
+    '.kVVVVVVVVVVVVk.',
+    '..kkkkkkkkkkkk..',
+    '................',
+    '................',
+  ],
   // 줄무늬 천막이 있는 가판대
   shop: [
     '................',

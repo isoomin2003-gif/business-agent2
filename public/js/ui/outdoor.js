@@ -1,4 +1,5 @@
 // 문(장소 선택), 라디오 창, 소원(나무/별똥별) 화면
+import { V } from '../render/backdrops.js';
 import { api, esc, koDate } from '../api.js';
 import { openModal, toast } from './modal.js';
 import { PLACES } from '../shared/places.js';
@@ -6,26 +7,36 @@ import * as net from '../net.js';
 import { WISH_TTL_DAYS, TREE_NOTES, composeLimitText } from '../shared/limits.js';
 
 // ───────── 장소 선택 ─────────
-export function openPlaces({ counts, onChoose }) {
+// 엽서 그림: 장면 그림(320×180 좌표)의 한 부분을 잘라 보여 줌 [x, y, 폭, 높이]
+const POSTCARD = {
+  rooftop: { crop: [16, 22, 268, 151], emoji: '🌃', desc: '고양이 전광판 아래 벤치와 라디오' }, // 전광판 + 라디오
+  park: { crop: [0, 4, 260, 146], emoji: '🌳', desc: '소원 나무와 달빛 호수' }, // 소원 나무 + 호수
+  shop: { crop: [40, 24, 232, 130], emoji: '🛍️', desc: '이달의 진열대와 계산대' }, // 이달의 진열대
+};
+const cropStyle = (src, [x, y, w, h]) => `background-image:url('${src}');background-size:${(320 / w) * 100}% auto;background-position:${(x / (320 - w)) * 100}% ${(y / (180 - h)) * 100}%;aspect-ratio:${w}/${h}`;
+
+/** 방 문 → '어디로 나가 볼까요?' 엽서 세 장 (옥상·공원은 지금 인원, 상점은 그달 진열대 그림) */
+export function openPlaces({ counts, onChoose, shopMonth }) {
   let cleanup = () => {};
+  const mm = String(shopMonth).padStart(2, '0');
+  const src = { rooftop: `/img/scenes/rooftop.webp?v=${V}`, park: `/img/scenes/park.webp?v=${V}`, shop: `/img/scenes/shop/${mm}.webp?v=${V}` };
+  const name = { rooftop: PLACES.rooftop.name, park: PLACES.park.name, shop: '상점' };
   const m = openModal({
-    onClose: () => cleanup(),
+    onClose: () => cleanup(), wide: true, cls: 'places-modal',
     title: '어디로 나가 볼까요?', label: '장소 선택',
-    html: `<p class="place-sum" data-sum>옥상 ${counts.rooftop ?? 0}명 · 공원 ${counts.park ?? 0}명</p><div class="places">${['rooftop', 'park'].map((id) => `
-      <button class="place-card ${id}" data-place="${id}">
-        <span class="title">${id === 'rooftop' ? '🌃' : '🌳'} ${PLACES[id].name} · <span class="count" data-count="${id}">현재 ${counts[id] ?? 0}명</span></span>
-        <span>${esc(PLACES[id].desc)}</span>
-      </button>`).join('')}</div>
-      <p class="muted" style="font-size:13px">접속자 수는 지금 그 장소에 있는 사람만 세요. 각자의 방에 있는 사람은 포함되지 않아요.</p>`,
+    html: `<div class="places">${['rooftop', 'park', 'shop'].map((id) => `
+      <button class="postcard ${id}" data-place="${id}">
+        <span class="pc-img" role="img" aria-label="${esc(POSTCARD[id].desc)}" style="${cropStyle(src[id], POSTCARD[id].crop)}"></span>
+        <span class="pc-text"><span class="pc-name">${POSTCARD[id].emoji} ${esc(name[id])}</span>
+        ${id === 'shop' ? `<span class="pc-sub">${Number(shopMonth)}월 진열대</span>` : `<span class="count" data-count="${id}">현재 ${counts[id] ?? 0}명</span>`}
+        <span class="pc-desc">${esc(POSTCARD[id].desc)}</span></span>
+      </button>`).join('')}</div>`,
   });
-  const paint = (c) => {
-    m.$$('[data-count]').forEach((el) => { el.textContent = `현재 ${c[el.dataset.count] ?? 0}명`; });
-    m.$('[data-sum]').textContent = `옥상 ${c.rooftop ?? 0}명 · 공원 ${c.park ?? 0}명`;
-  };
+  const paint = (c) => { m.$$('[data-count]').forEach((el) => { el.textContent = `현재 ${c[el.dataset.count] ?? 0}명`; }); };
   const off = net.on('counts', paint);
   api('/api/places').then(({ counts: c }) => paint(c)).catch(() => {});
   cleanup = off;
-  m.$$('.place-card').forEach((b) => b.addEventListener('click', () => { m.close(); onChoose(b.dataset.place); }));
+  m.$$('.postcard').forEach((b) => b.addEventListener('click', () => { m.close(); onChoose(b.dataset.place); }));
   return m;
 }
 

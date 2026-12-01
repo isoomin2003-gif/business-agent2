@@ -8,6 +8,7 @@ import { getDb, nowIso } from './db.js';
 import { getStorage } from './storage.js';
 import { config, PATHS } from './config.js';
 import { requireUser, wrap } from './auth.js';
+import { grantDiaryReward, balanceOf } from './shop.js';
 
 export const SAMPLE_VIDEOS = {
   sunset: { file: 'sample-sunset.mp4', poster: '/media/samples/sample-sunset.jpg', title: '노을 지는 창가' },
@@ -161,8 +162,10 @@ diaryRouter.put('/diary/day/:date', express.json(), wrap(async (req, res) => {
   }
   await ensureBookColor(req.user.id, date); // 그해 그달의 첫 일기면 그 달 책의 색을 정해 저장 (이미 있으면 그대로)
   const r = await db.get(`${ENTRY_SQL} WHERE d.user_id = ? AND d.entry_date = ?`, [req.user.id, date]);
+  // 그날 처음 저장에 성공했을 때만 보상 (수정·재시도는 장부의 diary:날짜가 이미 있어 다시 주지 않음)
+  const reward = prev ? null : await grantDiaryReward(req.user.id, date);
   // 같은 날 첨부만 바꾸면 created: false
-  res.json({ entry: entryJson(r), created: !prev });
+  res.json({ entry: entryJson(r), created: !prev, reward, coins: await balanceOf(req.user.id) });
 }));
 
 // 내 일기 페이지 삭제: 문장과 (다른 페이지에서 쓰지 않는) 영상 파일까지 지웁니다. 다른 사람의 페이지는 404.

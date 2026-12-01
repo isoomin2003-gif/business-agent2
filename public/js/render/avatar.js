@@ -1,6 +1,7 @@
 // 아바타 — 머리 6 × 맨투맨 6색 × 하의 2 = 72가지
 // 보이는 그림은 확정한 그림체의 층 그림(아래 avatarHi). 아래쪽의 20×36칸 도트 그림은 층 그림을 받기 전 잠깐만 쓰는 대신 그림
 import { TOPS, avatarOf } from '../shared/avatar.js';
+import { drawWearOn, wearReady, whenWearLoaded, drawPet } from './wear.js';
 
 export const GRID_W = 20, GRID_H = 36;
 
@@ -12,6 +13,7 @@ export const GRID_W = 20, GRID_H = 36;
 // 키: 몸 기준 그림 높이 433px = 18 (예전 아바타와 같은 키, 장소 배율은 stage.js에서)
 const FW = 240, FH = 460, REF_H = 433, HIP = FH - REF_H + 318; // HIP: 엉덩이(좌판에 닿는) 줄
 const K = 18 / REF_H;
+const PAD = 90; // 완성 그림 위쪽 여유 (모자·머리띠·토끼 귀가 틀 위로 솟아도 잘리지 않게)
 const img = (n) => { const im = new Image(); im.src = `/img/avatar/${n}.png?v=2`; return im; };
 const UPPER = { front: Array.from({ length: 6 }, (_, i) => img(`upper-front-h${i}`)), back: Array.from({ length: 6 }, (_, i) => img(`upper-back-h${i}`)), side: Array.from({ length: 6 }, (_, i) => img(`upper-side-h${i}`)) };
 const LOWER = {};
@@ -52,17 +54,21 @@ export function avatarHi(avatar, { pose = 'stand', frame = 0, back = false, dir 
   const a = avatarOf(avatar);
   const sit = pose === 'sit', f = pose === 'walk' ? frame % 2 : 0;
   const side = pose === 'walk' && !back && dir !== 0; // 옆으로 걸을 때: 걷는 쪽을 비스듬히 본 옆모습 (오른쪽 그림, 왼쪽은 그릴 때 뒤집음)
-  const key = `${a.hair}${a.top}${a.bottom}|${pose}|${f}|${back ? 1 : 0}|${side ? 1 : 0}`;
+  const wear = a.wear || [];
+  const key = `${a.hair}${a.top}${a.bottom}|${pose}|${f}|${back ? 1 : 0}|${side ? 1 : 0}|${wear.join(',')}`;
   if (hiCache.has(key)) return hiCache.get(key);
   const lower = LOWER[`${a.bottom ? 'skirt' : 'pants'}-${sit ? (back ? 'stand' : 'sit') : side ? `side${f}` : pose === 'walk' ? `walk${f}` : 'stand'}`];
   const up = upperOf(a.hair, back, a.top, side);
   if (!ok(lower) || !up) return null;
-  const cv = document.createElement('canvas'); cv.width = FW; cv.height = FH;
+  const cv = document.createElement('canvas'); cv.width = FW; cv.height = FH + PAD;
   const c = cv.getContext('2d');
+  c.translate(0, PAD);
   if (sit && back) c.drawImage(lower, 0, 0, FW, HIP + 8, 0, 0, FW, HIP + 8); // 방 의자: 다리는 의자에 가려 엉덩이까지만
   else c.drawImage(lower, 0, 0);
   c.drawImage(up, 0, 0);
-  hiCache.set(key, cv);
+  // 상점 착용품 (모자·머리핀·안경·목도리·가방 …): 보이는 방향의 자리에
+  drawWearOn(c, wear, side ? 'side' : back ? 'back' : 'front');
+  if (wearReady(wear)) hiCache.set(key, cv); else whenWearLoaded(wear, () => {}); // 그림이 오면 다음 프레임에 다시 만듦
   return cv;
 }
 
@@ -191,24 +197,29 @@ export function avatarSprite(avatar, { pose = 'stand', frame = 0, dir = 0, back 
  * 발 위치 (x, y) 기준으로 그림 (320×180 좌표, 키 18 · 앉으면 15)
  * pose: 'stand' | 'walk' | 'sit', dir: -1 왼쪽 / 1 오른쪽 / 0 정면, back: 뒷모습
  */
-export function drawAvatar(c, x, y, avatar, { pose = 'stand', frame = 0, dir = 0, back = false, me = false } = {}) {
+export function drawAvatar(c, x, y, avatar, { pose = 'stand', frame = 0, dir = 0, back = false, me = false, pet = true } = {}) {
   const sit = pose === 'sit';
+  // 데리고 다니는 반려동물: 아바타 뒤쪽 바닥 (앉았을 때는 자리 옆 바닥)
+  const petId = pet ? avatarOf(avatar).pet : null;
+  const petAt = () => drawPet(c, x, sit ? y + 12 : y, petId, { dir: pose === 'walk' ? dir : 0, moving: pose === 'walk', t: performance.now(), sit });
+  if (petId && (back || sit)) petAt(); // 뒷모습·앉음: 반려동물이 아바타 앞(화면 쪽)에 오지 않게 먼저
   // 발밑 그림자: 신발 바로 아래에 작은 타원 (발바닥 선 아래로는 내려가지 않음 → 발과 이름표 사이엔 바닥만). '내 아바타' 표시 막대는 없앰(이름표의 (나)로 구분)
   if (!sit) { c.fillStyle = 'rgba(0,0,0,.28)'; c.beginPath(); c.ellipse(x, y - 0.55, 3.6, 0.55, 0, 0, Math.PI * 2); c.fill(); }
   const prev = c.imageSmoothingEnabled;
   const hi = avatarHi(avatar, { pose, frame, back, dir });
   if (hi) {
     // 서 있기·걷기: 발바닥 = 그림 맨 아래 / 앉기: 엉덩이 줄이 좌판(y - 1.5)에 닿게 (예전 도트 아바타와 같은 자리)
-    const top = sit ? y - 1.5 - HIP * K : y - FH * K;
+    const top = (sit ? y - 1.5 - HIP * K : y - FH * K) - PAD * K;
     c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; // 큰 그림을 작게 줄이므로 부드럽게
     if (pose === 'walk' && !back && dir < 0) { // 왼쪽으로 걸음: 오른쪽 옆모습을 발밑 기준으로 좌우 뒤집음
-      c.save(); c.translate(x, 0); c.scale(-1, 1); c.drawImage(hi, -(FW / 2) * K, top, FW * K, FH * K); c.restore();
-    } else c.drawImage(hi, x - (FW / 2) * K, top, FW * K, FH * K);
+      c.save(); c.translate(x, 0); c.scale(-1, 1); c.drawImage(hi, -(FW / 2) * K, top, FW * K, (FH + PAD) * K); c.restore();
+    } else c.drawImage(hi, x - (FW / 2) * K, top, FW * K, (FH + PAD) * K);
   } else {
     c.imageSmoothingEnabled = false;
     c.drawImage(avatarSprite(avatar, { pose, frame, dir, back }), x - GRID_W / 4, y - (sit ? 15 : 18), GRID_W / 2, GRID_H / 2);
   }
   c.imageSmoothingEnabled = prev;
+  if (petId && !(back || sit)) petAt();
 }
 
 /** 홈 미리보기: 확정한 그림체로 전신 (앞·걷기·뒤) — 캔버스 가운데·아래(발)에 맞춤 */
@@ -220,7 +231,7 @@ export function paintPreview(canvas, avatar, opts = {}) {
     const k = canvas.height * 0.93 / 443, foot = canvas.height * 0.95; // 가장 높은 머리(곱슬)도 들어가게
     c.fillStyle = 'rgba(0,0,0,.18)'; c.beginPath(); c.ellipse(canvas.width / 2, foot - 4, 46 * canvas.width / 250, 8 * canvas.height / 450, 0, 0, Math.PI * 2); c.fill();
     c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high';
-    c.drawImage(hi, canvas.width / 2 - (FW / 2) * k, foot - FH * k, FW * k, FH * k);
+    c.drawImage(hi, canvas.width / 2 - (FW / 2) * k, foot - (FH + PAD) * k, FW * k, (FH + PAD) * k);
     return 'png';
   }
   const k = Math.min(canvas.width / GRID_W, canvas.height / GRID_H);

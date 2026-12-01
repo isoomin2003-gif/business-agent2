@@ -1,8 +1,9 @@
-// 사용 설명서(레트로 게임 설명서처럼 펼친 책)와 상점 화면
+// 사용 설명서(레트로 게임 설명서처럼 펼친 책)
 // - 왼쪽: 밤에 불 켜진 창을 수놓은 듯한 표지 / 오른쪽: 한 쪽에 한 주제, 실제로 클릭할 물건 그림 + 짧은 사용법
 // - 아래 화살표로 넘기거나 오른쪽 책갈피(내 방 → 옥상 → 공원 → 상점)로 바로 이동
 // - 물건 그림은 실제 장면을 그리는 코드로 그린 뒤 잘라 써서, 화면에서 보는 모습과 똑같음
 import { openModal } from './modal.js';
+import { iconUrl } from '../shared/shop.js';
 import { iconSvg } from '../render/icons.js';
 import { rect, disc, glow, rng, stars } from '../render/pixel.js';
 import { room } from '../scenes/room.js';
@@ -34,6 +35,7 @@ function crop(id, r, height = 64) {
   cv.style.width = `${Math.round(r.w * k)}px`; cv.style.height = `${Math.round(r.h * k)}px`;
   return cv;
 }
+const imgPic = (id, size = 56) => { const im = document.createElement('img'); im.className = 'm-pic m-item'; im.src = iconUrl(id); im.alt = ''; im.style.width = `${size}px`; im.style.height = `${size}px`; im.style.objectFit = 'contain'; return im; };
 const svgPic = (name, size = 56) => { const d = document.createElement('div'); d.className = 'm-pic m-svg'; d.innerHTML = iconSvg(name, size); return d; };
 
 const PAGES = [
@@ -45,7 +47,7 @@ const PAGES = [
       [() => crop('room', { x: 204, y: 30, w: 62, h: 100 }, 80), '책장', '지난 일기 보기 · 기억 찾기'],
       [() => crop('room', { x: 100, y: 53, w: 32, h: 44 }, 72), 'CD 플레이어', '한 번 클릭하면 켜지고, 다시 클릭하면 꺼져요'],
       [() => crop('room', { x: 144, y: 50, w: 42, h: 38 }, 56), '주간신문', '신문꽂이를 누르면 신문 가판대가 열려요. 매주 일요일 저녁 6시에 나만의 기사가 한 편씩 실려요'],
-      [() => crop('room', { x: 268, y: 42, w: 46, h: 86 }, 72), '문', '옥상이나 공원으로 나가기'],
+      [() => crop('room', { x: 268, y: 42, w: 46, h: 86 }, 72), '문', '옥상 · 공원 · 상점으로 나가기'],
     ],
   },
   {
@@ -70,11 +72,14 @@ const PAGES = [
   },
   {
     id: 'shop', tab: 'shop', title: '상점',
-    lead: '화면 오른쪽 위의 가판대 버튼을 누르면 상점이 열려요.',
+    lead: '내 방 문을 누르고 상점 엽서를 고르면 그달의 상점에 들어가요. 진열대에서 담고 계산대에서 사요.',
     items: [
-      [() => svgPic('shop', 64), '가판대 버튼', '상점 열기'],
+      [() => imgPic('cap'), '왼쪽 긴 진열대', '언제든 살 수 있는 착용품 · 방 소품(3코인) · 반려동물(10코인)'],
+      [() => imgPic('m12-mini-tree'), '오른쪽 작은 테이블', '이달의 한정 3종. 그달에만 팔고, 산 물건은 다음 달에도 계속 써요'],
+      [() => svgPic('coin'), '계산대', '가진 코인 · 합계 · 결제 후 남는 코인을 보고 결제'],
+      [() => svgPic('bag'), '가방 (오른쪽 위)', '산 물건 착용하기 · 방에 놓기 · 반려동물 데리고 다니기'],
     ],
-    note: '상점은 아직 준비 중이에요. 지금은 둘러볼 물건이 없어요.',
+    note: '코인은 그날 다이어리를 처음 저장하면 받아요: 첫 다이어리 10 · 매일 1 · 그달 첫 기록 5 · 7일 연속(7·14·21일째…) 8. 겹치면 가장 큰 보상 하나만, 고쳐 저장하면 다시 받지 않아요.',
   },
 ];
 export const MANUAL_PAGES = PAGES.map((p) => p.title);
@@ -161,16 +166,5 @@ export async function openManual(start = 0) {
   m.el.tabIndex = -1; m.el.focus();
   show(page);
   m.page = () => page;
-  return m;
-}
-
-export function openShop({ onManual } = {}) {
-  const m = openModal({
-    title: '상점', label: '상점', cls: 'shop-modal',
-    html: `<div class="shop-stall">${iconSvg('shop', 112)}</div>
-      <p class="shop-msg">상점은 아직 준비 중이에요.<br>지금은 둘러볼 물건이 없어요.</p>
-      <div class="row" style="justify-content:center"><button class="btn btn-small" data-manual>사용 설명서 보기</button></div>`,
-  });
-  m.$('[data-manual]').addEventListener('click', () => { m.close(); onManual?.(); });
   return m;
 }

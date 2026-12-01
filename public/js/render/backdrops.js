@@ -4,7 +4,7 @@ export const SCALE = 4; // 캔버스 내부 해상도 = 320×180 × 4 (그림을
 export const W = 320, H = 180;
 
 // 그림을 바꾸면 V를 올림: 예전에 받아 둔 그림(브라우저 캐시) 대신 새 그림을 바로 받음
-export const V = '20261126';
+export const V = '20261201';
 const files = { room: `/img/scenes/room.webp?v=${V}`, rooftop: `/img/scenes/rooftop.webp?v=${V}`, park: `/img/scenes/park.webp?v=${V}` };
 export const IMGS = {};
 const loads = [];
@@ -39,6 +39,20 @@ export function drawColoredBooks(c, books) {
   const smooth = c.imageSmoothingEnabled; c.imageSmoothingEnabled = true;
   for (const m of months) { const b = booksMeta.books[m - 1]; if (b) c.drawImage(booksImg, b.ax, 0, b.w, b.h, b.x * kx, b.y * ky, b.w * kx, b.h * ky); }
   c.imageSmoothingEnabled = smooth;
+}
+
+// 상점: 한국 시간 그달의 배경(shop/01~12)과 진열대 두 개의 '앞에 그릴 조각'(진열대 뒤로 지나가는 아바타를 가림). 들어갈 때만 받음
+export const SHOP_OCC = { left: [56, 50, 95, 74], right: [181, 50, 69, 74] }; // 320×180 좌표 [x, y, w, h]
+const shopImgs = {};
+const loadImg = (src) => new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(im); im.src = src; });
+/** 상점 m월 배경·진열대 조각을 받아 IMGS.shop / SHOP_PARTS에 둠 */
+export const SHOP_PARTS = {};
+export async function loadShop(m) {
+  const mm = String(m).padStart(2, '0');
+  if (!shopImgs[mm]) shopImgs[mm] = Promise.all([loadImg(`/img/scenes/shop/${mm}.webp?v=${V}`), loadImg(`/img/scenes/shop/occ-${mm}-left.png?v=${V}`), loadImg(`/img/scenes/shop/occ-${mm}-right.png?v=${V}`)]);
+  const [bg, left, right] = await shopImgs[mm];
+  IMGS.shop = bg; SHOP_PARTS.left = left; SHOP_PARTS.right = right; SHOP_PARTS.month = m;
+  return bg;
 }
 
 /** 세 그림을 모두 불러왔을 때 */

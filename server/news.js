@@ -40,9 +40,9 @@ const WRITE_PROMPT = `[신문-기사] 너는 개인 주간신문의 기자야. �
 - body: 쉽고 따뜻한 한국어 4~5문단, 모두 합쳐 600자 이내. 이야기가 바뀌는 지점마다 새 문단, 한 문단은 1~3문장으로 짧게. 문단 사이는 빈 줄.
 - reason: 편집자 메모 한두 문장(90자 이내). 사용자가 실제로 이야기한 요일과 내용이 이 기사로 어떻게 이어졌는지 보여 줘.
   예) "수요일에 밤 산책을 하면서 별이 잘 보이지 않는다고 이야기해서, 이번 주에는 도시의 밤하늘을 찾아봤어요." 사용자 문장을 길게 그대로 옮기지는 마.
-- image: 대표 사진을 찾기 위한 장면 정리. scene은 본문에서 독자가 실제로 봐야 할 장면을 한 줄로(예: "해 질 녘, 상가 간판과 건물 창문에 불이 켜진 도심 거리"), query_en은 그 장면을 사진 저장소에서 찾을 영어 검색어(4~7단어, 예: "city street at dusk shop signs lit windows"), query_en_alt는 조금 더 넓은 검색어(2~4단어). 제목에서 단어 하나만 뽑지 마.
+- image: 대표 사진을 찾기 위한 장면 정리. scene은 본문에서 독자가 실제로 봐야 할 장면을 한 줄로(예: "해 질 녘, 상가 간판과 건물 창문에 불이 켜진 도심 거리"), query_en은 그 장면을 사진 저장소에서 찾을 영어 검색어(4~7단어, 예: "city street at dusk shop signs lit windows"), query_en_alt는 조금 더 넓은 검색어(2~4단어). 제목에서 단어 하나만 뽑지 마. kind는 장소·물건·사건처럼 실제로 찍을 수 있는 장면이면 "photo", 원리·구조·과정을 설명하는 기사(예: 빛이 렌즈에서 번지는 원리)라 실제 사진으로는 보여 주기 어려우면 "illustration"(그때 query_en은 도식 검색어, 예: "bokeh lens aperture diagram").
 - used: 실제로 참고한 출처 번호 목록.
-- 마지막 답은 JSON 하나만: {"title":"...","summary":"...","body":"...","reason":"...","image":{"scene":"...","query_en":"...","query_en_alt":"..."},"used":[1,2]}`;
+- 마지막 답은 JSON 하나만: {"title":"...","summary":"...","body":"...","reason":"...","image":{"kind":"photo","scene":"...","query_en":"...","query_en_alt":"..."},"used":[1,2]}`;
 
 /** 위키백과 API 한 번 (요청 제한 429·503이면 안내된 시간만큼 기다렸다 최대 2번 다시) */
 async function wikiCall(lang, params) {
@@ -98,6 +98,44 @@ async function commonsPhotos(query) {
   }).filter((c) => c.url && c.mime === 'image/jpeg' && c.width >= 1000 && c.width / c.height >= 1.3 && c.width / c.height <= 2.4
     && FREE_LICENSE.test(c.license) && !/fair use|non-free/i.test(c.license + c.usage) && !NOT_PHOTO.test(`${c.title} ${c.desc} ${c.cats}`));
 }
+// 원리 기사용 2D 삽화(도식·설명 그림): 공용의 도면 파일(SVG 등)을 PNG로 받아 씀. 이모지·아이콘·로고·클립아트·국기·지도·문장은 여전히 제외
+const NOT_ILLUSTRATION = /(emoji|emojione|noto|twemoji|icon|logo|symbol|clip ?art|clipart|pictogram|flag|coat of arms|emblem|map\b|locator|sign language|stamp|banknote|wordmark|button)/i;
+const PICK_ILLUST_PROMPT = `[신문-삽화] 너는 신문 삽화 편집자야. 아래 원리를 설명하는 기사에 쓸 2D 도식·설명 그림을 후보 중에서 골라. 너는 그림을 직접 볼 수 없으니 파일 이름과 설명만 근거로 판단해.
+- 기사에서 설명하는 원리·구조·과정을 실제로 그린 도식이면 좋아. 이모지·아이콘·로고·클립아트·장식 그림이나 주제와 다른 그림은 고르지 마. 고를 만한 게 없으면 0.
+- caption: 고른 그림의 설명에 실제로 적혀 있는 내용만으로, 그림이 보여 주는 것을 한 줄(30자 이내) 한국어로.
+- 마지막 답은 JSON 하나만: {"choice":번호 또는 0,"caption":"..."}`;
+async function commonsIllustrations(query) {
+  const r = await wikiCall('commons', { action: 'query', generator: 'search', gsrnamespace: '6', gsrsearch: `${query} filetype:drawing`, gsrlimit: '20', prop: 'imageinfo', iiprop: 'url|size|mime|extmetadata', iiurlwidth: '1280' });
+  return (r?.query?.pages || []).map((pg) => {
+    const ii = pg.imageinfo?.[0] || {}; const meta = ii.extmetadata || {};
+    return { title: pg.title, url: ii.thumburl, page: ii.descriptionurl, width: ii.width, height: ii.height, mime: ii.mime,
+      desc: stripHtml(meta.ImageDescription?.value).slice(0, 220), cats: stripHtml(meta.Categories?.value).slice(0, 160),
+      artist: stripHtml(meta.Artist?.value).slice(0, 60), artistUrl: firstHref(meta.Artist?.value),
+      license: stripHtml(meta.LicenseShortName?.value), licenseUrl: stripHtml(meta.LicenseUrl?.value), usage: stripHtml(meta.UsageTerms?.value) };
+  }).filter((c) => c.url && /svg|png/.test(c.mime || '') && c.width / c.height >= 1.15 && c.width / c.height <= 2.8
+    && FREE_LICENSE.test(c.license) && !/fair use|non-free/i.test(c.license + c.usage) && !NOT_ILLUSTRATION.test(`${c.title} ${c.desc} ${c.cats}`));
+}
+/** 원리 기사의 2D 삽화 → { v: 5, kind: 'illustration', … } | { v: 5, none: true } | null */
+async function findIllustration(req, scene, tries) {
+  let cands = [];
+  try {
+    for (const q of tries) {
+      for (const c of await commonsIllustrations(q)) if (!cands.some((x) => x.title === c.title)) cands.push(c);
+      if (cands.length >= 8) break;
+    }
+  } catch (e) { console.warn('[news] illustration search failed:', e.message); return null; }
+  cands = cands.slice(0, 12);
+  if (!cands.length) return { v: 5, none: true, scene };
+  const list = cands.map((c, i) => `[${i + 1}] ${c.title.replace(/^File:/, '')} — ${c.desc || '(설명 없음)'}${c.cats ? ` · 분류: ${c.cats}` : ''}`).join('\n');
+  const topic = line(req?.topic, 140);
+  const pick = await askJson(PICK_ILLUST_PROMPT, `원리: ${scene}${topic ? `\n기사 주제: ${topic}` : ''}\n\n후보:\n${list}`, { maxTokens: 600, temperature: 0.1, title: 'Haru Hanjang Newspaper' });
+  if (!pick.ok) return null;
+  const n = Number(pick.json.choice);
+  if (!(n >= 1 && n <= cands.length)) return { v: 5, none: true, scene };
+  const c = cands[n - 1];
+  return { v: 5, kind: 'illustration', url: c.url, page: c.page, caption: line(pick.json.caption, 40) || line(c.desc, 40), artist: c.artist || '위키미디어 공용', artistUrl: c.artistUrl || c.page, license: c.license, licenseUrl: c.licenseUrl || c.page, scene };
+}
+
 /** 장면(scene)에 맞는 대표 사진 → { v: 5, url, page, caption, artist, artistUrl, license, licenseUrl, scene } | { v: 5, none: true } | null(연결 실패: 다음에 다시) */
 export async function findScenePhoto(req) {
   const scene = line(req?.scene, 80), q1 = line(req?.query_en, 80), q2 = line(req?.query_en_alt, 60);
@@ -108,6 +146,7 @@ export async function findScenePhoto(req) {
   // 그래도 후보가 적으면 영어 출처 문서 제목(예: 'Carbonated water')으로 — 주제를 보여 주는 사진을 찾기 쉬움
   const topicTerms = (req?.topicTerms || []).map((t) => line(t, 60)).filter(Boolean);
   const tries = [...new Set([...[q1, words.slice(0, 4).join(' '), words.slice(0, 3).join(' '), q2].filter((q) => q && q.split(/\s+/).length >= 2), ...topicTerms])];
+  if (req?.kind === 'illustration') return findIllustration(req, scene, tries); // 원리 기사: 사진 대신 2D 도식 (없으면 이미지 없음)
   try {
     for (const q of tries) {
       for (const c of await commonsPhotos(q)) if (!cands.some((x) => x.title === c.title)) cands.push(c);
@@ -224,8 +263,8 @@ export async function catchUp(userId = null) {
 // ── 이미 발행된 예전 호 채우기: 한 줄 요약과 대표 이미지가 없는 호에만 (제목·본문·출처·발행일은 그대로) ──
 const FILL_PROMPT = `[신문-보충] 너는 개인 주간신문의 편집자야. 이미 발행된 아래 기사에 덧붙일 두 가지를 정해.
 - summary: 한 줄 요약(50자 이내). 기사 본문에 있는 내용 중 가장 흥미로운 사실 하나. 본문에 없는 사실은 쓰지 마.
-- image: 대표 사진을 찾기 위한 장면 정리. scene은 본문에서 독자가 실제로 봐야 할 장면을 한 줄로(예: "해 질 녘, 상가 간판과 건물 창문에 불이 켜진 도심 거리"), query_en은 그 장면을 사진 저장소에서 찾을 영어 검색어(4~7단어), query_en_alt는 조금 더 넓은 검색어(2~4단어). 제목에서 단어 하나만 뽑지 마.
-- 마지막 답은 JSON 하나만: {"summary":"...","image":{"scene":"...","query_en":"...","query_en_alt":"..."}}`;
+- image: 대표 사진을 찾기 위한 장면 정리. scene은 본문에서 독자가 실제로 봐야 할 장면을 한 줄로(예: "해 질 녘, 상가 간판과 건물 창문에 불이 켜진 도심 거리"), query_en은 그 장면을 사진 저장소에서 찾을 영어 검색어(4~7단어), query_en_alt는 조금 더 넓은 검색어(2~4단어). 제목에서 단어 하나만 뽑지 마. kind는 장소·물건·사건처럼 실제로 찍을 수 있는 장면이면 "photo", 원리·구조·과정을 설명하는 기사(예: 빛이 렌즈에서 번지는 원리)라 실제 사진으로는 보여 주기 어려우면 "illustration"(그때 query_en은 도식 검색어, 예: "bokeh lens aperture diagram").
+- 마지막 답은 JSON 하나만: {"summary":"...","image":{"kind":"photo","scene":"...","query_en":"...","query_en_alt":"..."}}`;
 /** row(발행된 예전 호) 하나 채우기. 맞는 사진이 없으면 {v:2,none:true}로 표시해 다시 찾지 않음. AI·검색 연결이 안 되면 다음에 다시 */
 async function fillIssue(row) {
   const db = getDb();

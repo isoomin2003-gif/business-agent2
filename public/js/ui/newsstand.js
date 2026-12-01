@@ -7,8 +7,8 @@ import { V } from '../render/backdrops.js';
 
 const IMG = `/img/scenes/newsstand.webp?v=${V}`;
 const W = 1672, H = 941;
-const COLS = [[245, 555], [578, 880], [900, 1205], [1225, 1530]];
-const ROWS = [[70, 315], [345, 575], [610, 860]];
+const COLS = [[303, 557], [580, 833], [852, 1103], [1122, 1375]]; // 신문꽂이 그림(rack)의 표지 칸 (원본 px)
+const ROWS = [[122, 330], [362, 572], [602, 815]];
 /** 그림 속 n월 신문의 위치 (원본 px) */
 const slot = (month) => { const [x0, x1] = COLS[(month - 1) % 4], [y0, y1] = ROWS[Math.floor((month - 1) / 4)]; return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; };
 const pct = (v, total) => `${(v / total) * 100}%`;
@@ -63,9 +63,9 @@ export async function openNewsstand() {
       const im = a.image;
       const who = im ? (/^https?:\/\//.test(im.artist || '') ? host(im.artist) || '사진 제공처' : (im.artist || '위키미디어 공용')) : '';
       const link = (href, text) => (href ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>` : esc(text));
-      const img = im?.url ? `<figure class="np-figure">
+      const img = im?.url ? `<figure class="np-figure${im.kind === 'illustration' ? ' illust' : ''}">
           <div class="np-photo"><img src="${esc(im.url)}" alt="${esc(im.caption || '')}" loading="lazy" referrerpolicy="no-referrer"></div>
-          <figcaption>${im.caption ? `<span class="np-cap">${esc(im.caption)}</span>` : ''}<small>사진 ${link(im.artistUrl || im.page, who)} · ${link(im.licenseUrl, im.license || '라이선스')} · ${link(im.page, '원본')}</small></figcaption>
+          <figcaption>${im.caption ? `<span class="np-cap">${esc(im.caption)}</span>` : ''}<small>${im.kind === 'illustration' ? '그림' : '사진'} ${link(im.artistUrl || im.page, who)} · ${link(im.licenseUrl, im.license || '라이선스')} · ${link(im.page, '원본')}</small></figcaption>
         </figure>` : '';
       m.body.innerHTML = `<article class="np" aria-label="${esc(a.title)}">
         <div class="np-top">${back}<span class="np-pos">${month}월호 · ${idx + 1} / ${list.length}</span></div>

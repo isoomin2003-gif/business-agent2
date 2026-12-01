@@ -2,14 +2,15 @@ import http from 'node:http';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import { config, PATHS } from './config.js';
-import { initDb } from './db.js';
+import { initDb, getDb } from './db.js';
 import { initStorage } from './storage.js';
-import { createGuest, setGuestCookie, clearSessionCookie, userFromToken, COOKIE, requireAdmin, wrap, cleanNickname, randomNickname, renameUser, requireUser, registerAccount, loginAccount, endSession, checkPassword, accountKey, saveAvatar } from './auth.js';
+import { createGuest, setGuestCookie, clearSessionCookie, userFromToken, COOKIE, requireAdmin, wrap, cleanNickname, randomNickname, renameUser, requireUser, registerAccount, loginAccount, endSession, checkPassword, accountKey, saveAvatar, parseAvatar } from './auth.js';
 import { validAvatar } from '../public/js/shared/avatar.js';
 import { diaryRouter, SAMPLE_VIDEOS } from './diary.js';
 import { memoryRouter } from './memory.js';
 import { wishRouter } from './wishes.js';
 import { chatRouter } from './chat.js';
+import { shopRouter } from './shop.js';
 import { newsRouter, startNewsScheduler, catchUp } from './news.js';
 import { setNow, resetClock, now as clockNow } from './kst.js';
 import { setupRealtime, counts, onlineCount, fireStar, getRadio, renameLive, setAvatarLive, dropSessionSockets } from './realtime.js';
@@ -59,8 +60,11 @@ app.patch('/api/me', express.json(), requireUser, wrap(async (req, res) => {
 
 // 아바타 꾸미기 저장 (머리·맨투맨 색·하의) — 계정에 저장해 다른 브라우저에서도 같은 모습, 옥상·공원에 있으면 바로 반영
 app.put('/api/me/avatar', express.json(), requireUser, wrap(async (req, res) => {
-  const avatar = validAvatar(req.body);
-  if (!avatar) return res.status(400).json({ error: 'bad_avatar', message: '고를 수 없는 모습이에요.' });
+  const picked = validAvatar(req.body);
+  if (!picked) return res.status(400).json({ error: 'bad_avatar', message: '고를 수 없는 모습이에요.' });
+  // 꾸미기 창은 머리·옷·하의만 바꿈 — 상점 착용품·반려동물은 저장된 그대로
+  const prev = parseAvatar((await getDb().get('SELECT avatar FROM users WHERE id = ?', [req.user.id]))?.avatar) || {};
+  const avatar = { hair: picked.hair, top: picked.top, bottom: picked.bottom, ...(prev.wear ? { wear: prev.wear } : {}), ...(prev.pet ? { pet: prev.pet } : {}) };
   await saveAvatar(req.user.id, avatar);
   setAvatarLive(req.user.id, avatar);
   res.json({ user: { ...req.user, avatar } });
@@ -182,6 +186,7 @@ app.use('/api', memoryRouter);
 app.use('/api', wishRouter);
 app.use('/api', chatRouter);
 app.use('/api', newsRouter);
+app.use('/api', shopRouter);
 // ── 발표 시연용 (ADMIN_KEY 필요) ──
 app.post('/api/admin/star', requireAdmin, express.json(), (req, res) => {
   const place = req.body?.place;

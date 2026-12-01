@@ -10,7 +10,7 @@ const BUBBLE_MS = 5200;
 // 아바타 크기 배율 (320×180 좌표 기준 서 있을 때 키 18 × 배율)
 export const AVATAR_SCALE = 1; // 배경 교체 전과 같은 크기 (장면 높이 180 중 키 18)
 // 장소별 아바타 확대 (발밑 기준으로 가로·세로 같은 비율). 내 방·옥상·공원 모두 1.5배. 이름표(HTML)는 크기 그대로
-export const PLACE_AVATAR_SCALE = { room: 1.5, rooftop: 1.5, park: 1.5 };
+export const PLACE_AVATAR_SCALE = { room: 1.5, rooftop: 1.5, park: 1.5, shop: 1.5 };
 const STAND_H = 18 * AVATAR_SCALE, SIT_H = 15 * AVATAR_SCALE;
 /** 아바타를 발 위치 기준으로 확대해 그림 (픽셀 경계를 캔버스 실제 픽셀에 맞춤) */
 function drawBig(c, x, y, avatar, opts, scale = 1) {
@@ -149,6 +149,7 @@ export class Stage {
     this.scene = scene; this.place = place; this.placeId = placeId;
     this.entities.clear(); this.overlay.innerHTML = ''; this.seatsTaken.clear(); this.star = null; this.banners.clear();
     this.freeLook = false; this.snapCam = true; this.fixed.innerHTML = '';
+    this.hover = null; this.tooltip.hidden = true; this.canvas.classList.remove('pointer'); // 앞 장면의 말풍선 이름표가 남지 않게
     this.renderBackground(ctx);
     ready.then(() => { if (this.scene === scene) this.renderBackground(this.bgCtx); }); // 그림을 아직 불러오는 중이었으면 다 받은 뒤 다시
   }

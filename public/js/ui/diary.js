@@ -14,7 +14,7 @@ export function forgetEntry(entryId) {
   draft.saved = null;
 }
 
-export async function openDiary({ onViewInShelf, onSaved } = {}) {
+export async function openDiary({ onViewInShelf, onSaved, onReward } = {}) {
   const today = localToday();
   if (draft.date !== today) Object.assign(draft, { date: today, sentence: store.get(`draft:${today}`, ''), videoId: null, videoUrl: null, mediaType: null, saved: null });
   const touch = matchMedia('(pointer: coarse)').matches;
@@ -149,6 +149,7 @@ export async function openDiary({ onViewInShelf, onSaved } = {}) {
       $('#d-view').hidden = false; $('#d-save').textContent = '수정 저장하기';
       toast('저장 완료 — 책장에서 다시 볼 수 있어요 📚');
       if (r.created) onSaved?.(r.entry); // 새 기록이면 방 책장에 책등 하나가 색을 입음
+      if (r.coins != null) onReward?.(r.reward, r.coins); // 그날 처음 저장했을 때만 보상 (수정은 reward 없음)
     } catch (e) {
       setStatus(`${e.message} 작성 중인 문장은 그대로 남아 있어요.`, 'err');
     } finally { $('#d-save').disabled = false; }

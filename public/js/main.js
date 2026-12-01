@@ -1,11 +1,12 @@
 import { api, store, koDate } from './api.js';
 import * as net from './net.js';
 import { Stage, drawAvatarScaled } from './stage.js';
-import { SCALE, ready as backdropsReady } from './render/backdrops.js';
+import { SCALE, ready as backdropsReady, loadShop } from './render/backdrops.js';
 import { PLACES, routeTo, pathDuration } from './shared/places.js';
 import { room } from './scenes/room.js';
 import { rooftop } from './scenes/rooftop.js';
 import { park, noteSlots } from './scenes/park.js';
+import { shop } from './scenes/shop.js';
 import { toast, closeAllModals, openModal } from './ui/modal.js';
 import { openDiary, forgetEntry } from './ui/diary.js';
 import { openDeskChat } from './ui/chat.js';
@@ -14,13 +15,14 @@ import { openAvatarMaker, paintMini } from './ui/avatarmaker.js';
 import { openBookshelf } from './ui/bookshelf.js';
 import { openBook } from './ui/book.js';
 import { openPlaces, openRadio, openTree, openStarWish, openWish, openMyWishes } from './ui/outdoor.js';
-import { openManual, openShop } from './ui/manual.js';
+import { openManual } from './ui/manual.js';
+import { shopState, loadShopState, setShopState, onShopState, openDisplay, openCounter, openBought, openBag } from './ui/shop.js';
 import { iconSvg } from './render/icons.js';
 import { radio } from './audio/radio.js';
 import * as amb from './audio/ambience.js';
 import * as roomMusic from './audio/roommusic.js';
 
-const SCENES = { room, rooftop, park };
+const SCENES = { room, rooftop, park, shop };
 const $ = (s) => document.querySelector(s);
 
 let user = null;
@@ -39,7 +41,7 @@ function drawLanding() {
   cv.width = 320 * SCALE; cv.height = 180 * SCALE;
   const c = cv.getContext('2d');
   c.setTransform(SCALE, 0, 0, SCALE, 0, 0); c.imageSmoothingEnabled = false;
-  room.background(c, { bookMonths: user ? bookMonths : [] });
+  room.background(c, { bookMonths: user ? bookMonths : [], placed: user ? shopState.state?.placed || [] : [], redraw: drawLanding });
   room.animate(c, 0);
   drawAvatarScaled(c, PLACES.room.seats.chair.x, PLACES.room.seats.chair.y + 2, user?.avatar, { pose: 'sit', back: true });
   room.props[0].draw(c);
@@ -61,7 +63,7 @@ function nickMsg(text, err = false) {
 window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
 
 // ───────────── 전체 접속자 수 (홈·방·옥상·공원 공통 상단) ─────────────
-function paintOnline(n) { document.querySelectorAll('[data-online]').forEach((el) => { el.textContent = `현재 접속: ${n}명`; }); }
+function paintOnline(n) { document.querySelectorAll('[data-online]').forEach((el) => { el.innerHTML = `<span class="ol-label">현재 접속: </span>${Number(n)}명`; el.title = `현재 접속: ${Number(n)}명`; }); }
 
 // ───────────── 계정 (게스트 → 정식 계정, 로그인, 로그아웃) ─────────────
 function paintAccount() {
@@ -167,10 +169,12 @@ function showAvatarMaker({ first = false } = {}) {
 
 async function boot() {
   drawLanding();
-  // 상단 아이콘 버튼: 상점(줄무늬 천막 가판대), 사용 설명서(청록 표지 책)
+  // 상단: 코인(다이어리 보상으로 모은 코인), 가방(산 물건 착용·배치·반려동물), 사용 설명서(청록 표지 책). 상점은 방 문으로 감
   document.querySelectorAll('[data-open-manual]').forEach((b) => { b.innerHTML = iconSvg('book', 24); b.addEventListener('click', () => openManual(0)); });
-  $('#shop-btn').innerHTML = iconSvg('shop', 24);
-  $('#shop-btn').addEventListener('click', () => openShop({ onManual: () => openManual(3) }));
+  $('#bag-btn').innerHTML = iconSvg('bag', 24);
+  $('#bag-btn').addEventListener('click', openMyBag);
+  $('#coin-ico').innerHTML = iconSvg('coin', 18);
+  onShopState(paintShopState);
   net.on('online', ({ count }) => paintOnline(count));
   net.onConnect(() => { if (gameReady) onReconnect(); });
   net.connect();
@@ -193,6 +197,7 @@ async function boot() {
     if (u) {
       user = user || u; showNick(u.nickname); paintAccount(); paintMini($('#av-mini'), user.avatar); drawLanding();
       refreshRoomBooks(); // 이미 쓴 기록을 첫 화면 그림의 책장에도 바로
+      refreshShop(); // 방에 놓은 소품도
       $('#start-btn').textContent = '내 방으로 들어가기';
       let enter = false;
       try { enter = sessionStorage.getItem('haruEnter') === '1'; sessionStorage.removeItem('haruEnter'); } catch { /* */ }
@@ -254,7 +259,7 @@ let gameReady = false;
 function enterGame() {
   $('#landing').hidden = true;
   $('#game').hidden = false;
-  if (gameReady) { stage.resize(); enterRoom('center'); return; }
+  if (gameReady) { stage.resize(); enterRoom('center'); refreshShop(); return; }
   gameReady = true;
   stage = new Stage();
   bindStage();
@@ -262,6 +267,7 @@ function enterGame() {
   bindHud();
   setInterval(tickSounds, 110);
   enterRoom('center');
+  refreshShop(); // 코인·산 소품·착용품
   // 처음 온 사람에게는 사용 설명서를 한 번 펼쳐 줌 (이후엔 상단 책 버튼으로)
   if (!store.get('manualSeen')) { store.set('manualSeen', true); openManual(0); }
 }
@@ -277,7 +283,7 @@ async function fade(fn) {
 function setHud() {
   $('#hud-place').textContent = PLACES[place].name;
   $('#home-link').hidden = place !== 'room'; // '← 홈으로'는 개인 방에서만
-  $('#my-wishes-btn').hidden = place === 'room';
+  $('#my-wishes-btn').hidden = place === 'room' || place === 'shop';
   $('#chat-form').hidden = place !== 'rooftop';
   // 화면 아래 띠는 옥상 채팅 입력창이 필요할 때만 (상시 조작 설명은 두지 않음)
   $('#bottom').hidden = place !== 'rooftop';
@@ -289,7 +295,7 @@ async function enterRoom(from = 'door') {
   place = 'room';
   roomSeat = null;
   roomMusic.stop(); // 방에 들어올 때는 늘 조용하게 (직접 켜야 재생)
-  stage.setScene(room, PLACES.room, 'room', { bookMonths });
+  stage.setScene(room, PLACES.room, 'room', roomCtx());
   const n = PLACES.room.targets[from] || PLACES.room.spawn;
   stage.upsert('me', { nickname: user.nickname, avatar: user.avatar, me: true, points: [{ x: n.x, y: n.y }], startAt: net.now(), seat: null });
   setHud();
@@ -300,6 +306,8 @@ async function enterRoom(from = 'door') {
   }
 }
 
+const roomCtx = () => ({ bookMonths, placed: shopState.state?.placed || [], redraw: () => { if (place === 'room' && stage) stage.renderBackground(roomCtx()); } }); // 방 배경: 색칠된 책 + 산 소품
+
 /** 방 책장: 책 12권 = 1~12월. 방에는 늘 올해(한국 시간) 책장 — 기록이 있는 달의 책만 저장된 색으로, 나머지는 회갈색 */
 let bookMonths = [];
 async function loadBookMonths() {
@@ -308,7 +316,7 @@ async function loadBookMonths() {
 }
 async function refreshRoomBooks() {
   await loadBookMonths();
-  if (place === 'room' && stage) stage.renderBackground({ bookMonths });
+  if (place === 'room' && stage) stage.renderBackground(roomCtx());
   if (!$('#landing').hidden) drawLanding();
 }
 
@@ -322,7 +330,7 @@ function walkLocal(target, seat = null) {
   const cur = stage.pos(e);
   if (seat && roomSeat === seat && !cur.moving) return Promise.resolve(true); // 이미 앉아 있음
   const seatedNow = roomSeat && !cur.moving ? roomSeat : null;
-  const pts = routeTo('room', cur, target, { seatNow: seatedNow, seatTo: seat });
+  const pts = routeTo(place, cur, target, { seatNow: seatedNow, seatTo: seat });
   if (!pts) return Promise.resolve(false);
   stage.upsert('me', { points: pts.length > 1 ? pts : [pts[0], pts[0]], startAt: net.now(), seat });
   roomSeat = seat;
@@ -341,6 +349,13 @@ async function openMonth(month, entryId) {
   } catch (e) { toast(e.message); }
 }
 
+const REWARD_LABEL = { first: '첫 다이어리', daily: '오늘의 다이어리', month_first: '이달의 첫 다이어리', streak7: '7일 연속 기록' };
+function showReward(reward, coins) {
+  if (shopState.state) setShopState({ ...shopState.state, coins });
+  else refreshShop();
+  if (reward) toast(`🪙 ${REWARD_LABEL[reward.kind] || '다이어리'} 보상 +${reward.amount}코인 · 가진 코인 ${coins}`, 4500);
+}
+
 function openExample(examples, id) {
   const idx = Math.max(0, examples.findIndex((e) => e.id === id));
   openBook({ title: '📘 예시 기록 (체험용)', entries: examples, index: idx, example: true });
@@ -349,18 +364,81 @@ function openExample(examples, id) {
 async function onRoomHotspot(id) {
   if (id === 'desk') {
     firstHint?.remove(); firstHint = null;
-    if (await sitAtDesk()) openDeskChat({ onWrite: () => openDiary({ onViewInShelf: openMonth, onSaved: () => refreshRoomBooks() }) });
+    if (await sitAtDesk()) openDeskChat({ onWrite: () => openDiary({ onViewInShelf: openMonth, onSaved: () => refreshRoomBooks(), onReward: showReward }) });
   } else if (id === 'news') {
     if (await walkLocal(PLACES.room.targets.news)) openNewsstand();
   } else if (id === 'shelf') {
     if (await walkLocal(PLACES.room.targets.shelf)) openBookshelf({ onOpenMonth: openMonth, onOpenExample: openExample });
   } else if (id === 'door') {
-    if (await walkLocal(PLACES.room.targets.door)) openPlaces({ counts, onChoose: goOutside });
+    if (await walkLocal(PLACES.room.targets.door)) openPlaces({ counts, onChoose: (id) => (id === 'shop' ? enterShop() : goOutside(id)), shopMonth: shopMonth() });
   } else if (id === 'cd') {
     // 재생 중이면 바로 정지. 꺼져 있으면 CD 플레이어 앞까지 걸어가 도착하자마자 재생 (한 번만 누르면 됨)
     if (roomMusic.isPlaying()) { moveToken++; roomMusic.stop(); return; }
     roomMusic.prime(); // 클릭 순간에 재생 권한을 얻어 둠 (모바일 자동재생 정책)
     if (await walkLocal(PLACES.room.targets.cd)) { if (place === 'room') roomMusic.play(); } else roomMusic.cancelPrime();
+  }
+}
+
+// ───────────── 상점 (혼자 둘러보는 곳) ─────────────
+/** 그달(한국 시간). 서버가 알려 준 달이 있으면 그것(테스트 시계와도 맞음) */
+const shopMonth = () => shopState.state?.month || Number(new Intl.DateTimeFormat('en', { timeZone: 'Asia/Seoul', month: 'numeric' }).format(new Date()));
+
+function paintShopState(st) {
+  $('#coin-count').textContent = st.coins;
+  $('#coin-chip').hidden = false;
+  if (user && st.avatar) {
+    user = { ...user, avatar: st.avatar };
+    const me = stage?.entities.get(place === 'room' || place === 'shop' ? 'me' : mySid);
+    if (me) me.avatar = st.avatar;
+  }
+  if (place === 'room' && stage) stage.renderBackground(roomCtx());
+  if (!$('#landing').hidden) drawLanding();
+}
+async function refreshShop() { try { await loadShopState(); } catch { /* */ } }
+
+async function enterShop() {
+  await fade(async () => {
+    try { await loadShopState(); } catch (e) { toast(e.message); return; }
+    await loadShop(shopState.state.month);
+    roomMusic.stop();
+    place = 'shop'; roomSeat = null; moveToken++;
+    shopState.cart = [];
+    stage.setScene(shop, PLACES.shop, 'shop', {});
+    const s = PLACES.shop.spawn;
+    stage.upsert('me', { nickname: user.nickname, avatar: user.avatar, me: true, points: [{ x: s.x, y: s.y }], startAt: net.now(), seat: null });
+    setHud();
+  });
+  toast(`${shopState.state.month}월의 상점이에요 · 진열대를 눌러 구경해 보세요`);
+}
+
+async function wearItem(id, on) {
+  const r = await api('/api/me/wear', { method: 'POST', body: { item: id, on } });
+  setShopState(r.state);
+}
+async function choosePet(id) {
+  const r = await api('/api/me/pet', { method: 'POST', body: { item: id } });
+  setShopState(r.state);
+}
+async function placeItem(id, on) {
+  const r = await api('/api/room/place', { method: 'POST', body: { item: id, on } });
+  setShopState(r.state);
+}
+async function openMyBag() {
+  try { await loadShopState(); } catch (e) { return toast(e.message); }
+  openBag({ onWear: wearItem, onPet: choosePet, onPlace: placeItem });
+}
+const goCounter = async () => { if (place === 'shop' && (await walkLocal(PLACES.shop.targets.counter))) showCounter(); };
+const showCounter = () => openCounter({ onBought: (items) => openBought(items, { onWear: wearItem, onPet: choosePet }) });
+
+async function onShopHotspot(id) {
+  if (id === 'shelf') { if (await walkLocal(PLACES.shop.targets.shelf)) openDisplay('permanent', { onCounter: goCounter }); }
+  else if (id === 'table') { if (await walkLocal(PLACES.shop.targets.table)) openDisplay('monthly', { onCounter: goCounter }); }
+  else if (id === 'counter') { if (await walkLocal(PLACES.shop.targets.counter)) showCounter(); }
+  else if (id === 'door') {
+    if (!(await walkLocal(PLACES.shop.targets.door))) return;
+    closeAllModals();
+    shopState.cart = [];
+    await fade(() => enterRoom('door'));
   }
 }
 
@@ -460,16 +538,16 @@ function onStar(ev) {
 
 // ───────────── 연결 ─────────────
 function bindStage() {
-  stage.on('hotspot', (id) => (place === 'room' ? onRoomHotspot(id) : onOutdoorHotspot(id)));
+  stage.on('hotspot', (id) => (place === 'room' ? onRoomHotspot(id) : place === 'shop' ? onShopHotspot(id) : onOutdoorHotspot(id)));
   // 빈 바닥: 방에서는 혼자 걷고, 옥상·공원에서는 서버가 경로를 정해 모든 화면에 같은 움직임을 보냄
   stage.on('floor', async (_id, hit) => {
-    if (place === 'room') return walkLocal({ x: hit.x, y: hit.y });
+    if (place === 'room' || place === 'shop') return walkLocal({ x: hit.x, y: hit.y });
     newIntent();
     const r = await net.emit('move', { x: hit.x, y: hit.y });
     if (r && !r.ok && r.message) toast(r.message);
   });
   stage.on('seat', async (id) => {
-    if (place === 'room') return;
+    if (place === 'room' || place === 'shop') return;
     newIntent();
     const r = await net.emit('sit', { seat: id });
     if (!r?.ok && r?.message) toast(r.message);
@@ -551,6 +629,7 @@ window.__haru = {
   ambience: () => amb.isNightOn(),
   steps: () => amb.stepLog(),
   roomMusic: () => roomMusic.state(),
+  shop: () => ({ ...shopState.state, cart: [...shopState.cart] }),
   roomMusicSkip: () => roomMusic._skipToEnd(),
   get star() { return stage?.star; },
   koDate,
