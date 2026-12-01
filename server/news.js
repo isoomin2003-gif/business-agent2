@@ -171,7 +171,7 @@ async function buildIssue(user, weekStart) {
   if (d.status === 'retry') return 'retry';
   await db.run(`INSERT INTO newspapers (id, user_id, week_start, issue_date, publish_at, status, skip_reason, title, summary, body, reason, question, sources, image, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`, [crypto.randomUUID(), user.id, weekStart, issueDateOf(weekStart), new Date(publishAtOf(weekStart)).toISOString(),
-    d.status, d.skip_reason || null, d.title || null, d.summary || null, d.body || null, d.reason || null, d.question || null, d.sources ? JSON.stringify(d.sources) : null, d.image ? JSON.stringify(d.image) : null, nowIso()]);
+    d.status, d.skip_reason || null, d.title || null, d.summary || null, d.body || null, d.reason || null, d.question || null, d.sources ? JSON.stringify(d.sources) : null, d.image ? JSON.stringify(d.image) : (d.status === 'published' ? '' : null), nowIso()]); // '' = 이미지를 찾아봤지만 없음
   return d.status;
 }
 
@@ -206,9 +206,50 @@ export async function catchUp(userId = null) {
   return out;
 }
 
+// ── 이미 발행된 예전 호 채우기: 한 줄 요약과 대표 이미지가 없는 호에만 (제목·본문·출처·발행일은 그대로) ──
+const FILL_PROMPT = `[신문-보충] 너는 개인 주간신문의 편집자야. 이미 발행된 아래 기사에 덧붙일 두 가지를 정해.
+- summary: 한 줄 요약(50자 이내). 기사 본문에 있는 내용 중 가장 흥미로운 사실 하나. 본문에 없는 사실은 쓰지 마.
+- image: 대표 이미지를 고를 출처 번호와 종류. 장소·행사·사물을 소개하는 기사면 kind는 "photo", 원리·개념을 설명하면 "illustration". caption은 이미지 아래 짧은 설명(30자 이내).
+- 마지막 답은 JSON 하나만: {"summary":"...","image":{"source":1,"kind":"photo","caption":"..."}}`;
+/** row(발행된 예전 호) 하나 채우기. 이미지를 찾지 못하면 '' 로 표시해 다시 찾지 않음. AI 연결이 안 되면 다음에 다시 */
+async function fillIssue(row) {
+  const db = getDb();
+  const sources = JSON.parse(row.sources || '[]').map((x) => ({ ...x, lang: /\/\/en\./.test(x.url) ? 'en' : 'ko' }));
+  let summary = row.summary, im = {};
+  if (!summary || row.image == null) {
+    const r = await askJson(FILL_PROMPT, `제목: ${row.title}\n\n본문:\n${row.body}\n\n출처:\n${sources.map((x, i) => `[${i + 1}] ${x.title} (${x.url})`).join('\n')}`, { maxTokens: 800, temperature: 0.3, title: 'Haru Hanjang Newspaper' });
+    if (!r.ok) return 'retry';
+    if (!summary) summary = line(r.json.summary, 90) || null;
+    im = r.json.image || {};
+  }
+  let image = row.image;
+  if (image == null) {
+    const idx = Number(im.source) >= 1 && Number(im.source) <= sources.length ? Number(im.source) : 1;
+    const kind = im.kind === 'illustration' ? 'illustration' : 'photo';
+    let found = sources[idx - 1] ? await pickImage(sources[idx - 1], kind, im.caption) : null;
+    for (let i = 0; !found && i < sources.length; i++) if (i !== idx - 1) found = await pickImage(sources[i], kind, im.caption);
+    image = found ? JSON.stringify(found) : '';
+  }
+  await db.run('UPDATE newspapers SET summary = ?, image = ? WHERE id = ?', [summary, image, row.id]);
+  return image ? 'image' : 'no_image';
+}
+let filling = null;
+/** 요약이나 이미지가 비어 있는 발행된 호들을 채움 (한 번에 한 작업, 위키미디어 요청이 몰리지 않게 천천히) */
+export function fillOldIssues(userId = null, limit = 30) {
+  if (filling) return filling;
+  filling = (async () => {
+    const rows = await getDb().all(`SELECT * FROM newspapers WHERE status = 'published' AND (summary IS NULL OR image IS NULL) ${userId ? 'AND user_id = ?' : ''} ORDER BY issue_date LIMIT ${limit}`, userId ? [userId] : []);
+    const out = [];
+    for (const row of rows) { out.push(await fillIssue(row).catch((e) => { console.warn('[news] fill failed:', e.message); return 'retry'; })); await new Promise((r) => setTimeout(r, 400)); }
+    if (rows.length) console.log(`[news] 예전 호 채우기: ${out.join(', ')}`);
+    return out;
+  })().finally(() => { filling = null; });
+  return filling;
+}
+
 /** 서버가 켜져 있는 동안 주기적으로 (잠들었다 깨어나도 첫 주기에 밀린 호를 만듦) */
 export function startNewsScheduler(intervalMs = 10 * 60_000) {
-  const tick = () => catchUp().catch((e) => console.error('[news] catch-up failed:', e.message));
+  const tick = () => catchUp().then(() => fillOldIssues()).catch((e) => console.error('[news] catch-up failed:', e.message));
   setTimeout(tick, 15_000).unref?.();
   setInterval(tick, intervalMs).unref?.();
 }
@@ -225,7 +266,7 @@ newsRouter.use('/news', requireUser);
 // 가판대: 발행 시각이 지난 내 기사만 (월별 12칸 — 연도와 상관없이 발행일의 달에 쌓임, 최신순)
 newsRouter.get('/news', wrap(async (req, res) => {
   // 들어올 때마다 이 사람의 빠진 호를 확인 (오래 걸리면 기다리지 않고 '인쇄 중'으로 알림)
-  const job = catchUp(req.user.id);
+  const job = catchUp(req.user.id).then(() => fillOldIssues(req.user.id));
   const done = await Promise.race([job.then(() => true), new Promise((r) => setTimeout(() => r(false), Number(req.query.wait ?? 12000)))]);
   const rows = await getDb().all("SELECT * FROM newspapers WHERE user_id = ? AND status = 'published' AND publish_at <= ? ORDER BY issue_date DESC", [req.user.id, new Date(now()).toISOString()]);
   const months = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i + 1, []]));

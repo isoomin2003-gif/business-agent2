@@ -172,6 +172,12 @@ app.get('/api/radio/audio/:id', wrap(async (req, res) => {
 app.get('/api/samples', (req, res) => res.json({ samples: Object.entries(SAMPLE_VIDEOS).map(([id, s]) => ({ id, title: s.title, poster: s.poster })) }));
 // 어떤 저장 방식이 쓰이는지(값이나 주소는 노출하지 않음)
 const STARTED_AT = new Date().toISOString();
+// TEMP-CHECK (확인 뒤 삭제): 예전 호 채우기 진행 상황 — 숫자만
+app.get('/healthz/news-fill', wrap(async (req, res) => {
+  const { getDb } = await import('./db.js');
+  const r = await getDb().get("SELECT COUNT(*) AS total, SUM(CASE WHEN summary IS NULL OR image IS NULL THEN 1 ELSE 0 END) AS left_, SUM(CASE WHEN image IS NOT NULL AND image <> '' THEN 1 ELSE 0 END) AS with_image, SUM(CASE WHEN summary IS NOT NULL THEN 1 ELSE 0 END) AS with_summary FROM newspapers WHERE status = 'published'");
+  res.json({ total: Number(r.total), left: Number(r.left_ || 0), withImage: Number(r.with_image || 0), withSummary: Number(r.with_summary || 0) });
+}));
 app.get('/healthz', (req, res) => res.json({
   ok: true, db: db.kind, storage: storage.kind, startedAt: STARTED_AT,
   commit: (process.env.RENDER_GIT_COMMIT || '').slice(0, 7) || undefined,

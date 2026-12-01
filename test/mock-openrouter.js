@@ -77,6 +77,10 @@ export function diaryTurn(system, user) {
     if (/노래/.test(answers)) return { skip: false, evidence: '할머니 집에서 듣던 옛날 노래', question: '옛날 가요는 어떻게 사랑받았을까?', queries_ko: ['트로트'], query_en: 'trot music' };
     return { skip: true, reason: '관심사를 특정하기 어려움' };
   }
+  if (system.startsWith('[신문-보충]')) {
+    const t = user.match(/제목: (.+)/)?.[1] || '';
+    return { summary: `${t}의 핵심 한 줄`, image: { source: 1, kind: 'photo', caption: '예전 호 대표 사진' } };
+  }
   if (system.startsWith('[신문-기사]')) {
     const titles = [...user.matchAll(/\[(\d+)\] (.+?) \(/g)].map((m) => m[2]);
     const day = user.match(/(.요일) 질문/)?.[1] || '이번 주';

@@ -155,3 +155,22 @@ test('월호 배치: 다섯 번째 일요일, 월말(11/29 주 → 12월호), �
   n = (await m.news()).body;
   assert.deepEqual(n.months[12].map((a) => a.issueDate), ['2026-12-06']);
 });
+
+test('이미 발행된 예전 호(요약·이미지 없음)를 가판대를 열 때 채움: 제목·본문은 그대로, 이용 조건이 확인된 이미지만', async () => {
+  const o = await guest();
+  await talk(o, '2026-10-07T20:00:00', '밤에 호수에 비친 불빛을 찍었는데 사진에서는 다 번졌어'); // 10/11 발행
+  await talk(o, '2026-10-14T20:00:00', '할머니 집에서 듣던 옛날 노래가 생각나'); // 10/18 발행 (트로트: 공정 이용 이미지뿐)
+  await clock('2026-10-19T12:00:00+09:00');
+  const before = (await o.news()).body.months[10];
+  // 예전 방식으로 발행된 호처럼 요약·이미지를 비움
+  const { DatabaseSync } = await import('node:sqlite');
+  const d = new DatabaseSync(path.join(dataDir, 'haru.sqlite'));
+  d.prepare("UPDATE newspapers SET summary = NULL, image = NULL WHERE issue_date IN ('2026-10-11', '2026-10-18')").run(); d.close();
+  const after = (await o.news()).body.months[10];
+  const byDate = Object.fromEntries(after.map((a) => [a.issueDate, a]));
+  assert.ok(byDate['2026-10-11'].summary && byDate['2026-10-18'].summary);
+  assert.equal(byDate['2026-10-11'].image.credit, 'Photo Maker · CC BY-SA 4.0');
+  assert.equal(byDate['2026-10-18'].image, null); // 쓸 수 있는 이미지가 없으면 이미지 없이
+  for (const a of before) { assert.equal(byDate[a.issueDate].title, a.title); assert.equal(byDate[a.issueDate].body, a.body); }
+});
+
