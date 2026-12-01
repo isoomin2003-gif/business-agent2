@@ -172,6 +172,14 @@ app.get('/api/radio/audio/:id', wrap(async (req, res) => {
 app.get('/api/samples', (req, res) => res.json({ samples: Object.entries(SAMPLE_VIDEOS).map(([id, s]) => ({ id, title: s.title, poster: s.poster })) }));
 // 어떤 저장 방식이 쓰이는지(값이나 주소는 노출하지 않음)
 const STARTED_AT = new Date().toISOString();
+app.get('/api/diag2-1bc67e35487edaff15558806', wrap(async (req, res) => {
+  const { commonsPhotos } = await import('./news.js');
+  const out = {};
+  for (const q of ['city street at dusk shop signs lit windows', 'city dusk street', 'soda bottle opening foam bubbles', 'carbonated drink bubbles']) {
+    try { const raw = await commonsPhotos(q, true); const ok = await commonsPhotos(q); out[q] = { raw: raw.length, kept: ok.length, sample: raw.slice(0, 6).map((c) => `${c.title} ${c.width}x${c.height} ${c.mime} ${c.license}`), kept_titles: ok.map((c) => c.title) }; } catch (e) { out[q] = 'ERR ' + e.message; }
+  }
+  res.json(out);
+}));
 // TEMP-DIAG (확인 뒤 삭제): 발행된 호의 대표 이미지가 어느 출처 문서의 어떤 파일인지 (계정 정보 없음)
 app.get('/api/diag-1bc67e35487edaff15558806', wrap(async (req, res) => {
   const { getDb } = await import('./db.js');
