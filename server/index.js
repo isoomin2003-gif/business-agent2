@@ -191,7 +191,7 @@ app.get('/api/diag-9fae828b71517dc5c1962de8', async (req, res) => {
     nonfree: await pickImage({ title: 'Spirited Away', url: 'https://en.wikipedia.org/wiki/Spirited_Away', lang: 'en' }, 'photo', '포스터'),
     raw: await (async () => { const out = {}; const UA = 'HaruHanjang/1.0 (personal diary class project; weekly newspaper)';
       for (const [k, q] of Object.entries({ pages: 'action=query&prop=pageimages|images&titles=Bokeh&piprop=name&imlimit=40&redirects=1', info: 'action=query&titles=File:Bokeh_Example.jpg&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=800' })) {
-        try { const r = await fetch(`https://en.wikipedia.org/w/api.php?format=json&formatversion=2&origin=*&${q}`, { headers: { 'User-Agent': UA, 'Api-User-Agent': UA } }); out[k] = `${r.status} ${(await r.text()).slice(0, 700)}`; } catch (e) { out[k] = 'ERR ' + e.message; }
+        try { const r = await fetch(`https://en.wikipedia.org/w/api.php?format=json&formatversion=2&origin=*&${q}`, { headers: { 'User-Agent': UA, 'Api-User-Agent': UA } }); out[k] = `${r.status} ${(await r.text()).replace(/<style[\s\S]*?<\/style>/, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 600)}`; } catch (e) { out[k] = 'ERR ' + e.message; }
       } return out; })(),
   });
 });
