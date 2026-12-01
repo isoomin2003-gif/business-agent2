@@ -96,26 +96,29 @@ export async function commonsPhotos(query, raw = false) {
   }).filter((c) => raw || (c.url && c.mime === 'image/jpeg' && c.width >= 1000 && c.width / c.height >= 1.3 && c.width / c.height <= 2.4
     && FREE_LICENSE.test(c.license) && !/fair use|non-free/i.test(c.license + c.usage) && !NOT_PHOTO.test(`${c.title} ${c.desc} ${c.cats}`)));
 }
-/** 장면(scene)에 맞는 대표 사진 → { v: 2, url, page, caption, artist, artistUrl, license, licenseUrl, scene } | { v: 2, none: true } | null(연결 실패: 다음에 다시) */
+/** 장면(scene)에 맞는 대표 사진 → { v: 3, url, page, caption, artist, artistUrl, license, licenseUrl, scene } | { v: 3, none: true } | null(연결 실패: 다음에 다시) */
 export async function findScenePhoto(req) {
   const scene = line(req?.scene, 80), q1 = line(req?.query_en, 80), q2 = line(req?.query_en_alt, 60);
-  if (!scene || !q1) return { v: 2, none: true };
+  if (!scene || !q1) return { v: 3, none: true };
   let cands = [];
+  // 공용 검색은 검색어의 모든 단어가 들어간 파일만 찾으므로, 긴 검색어에서 결과가 적으면 앞쪽 4단어 → 3단어 → 넓은 검색어로 넓혀 감
+  const words = q1.split(/\s+/);
+  const tries = [...new Set([q1, words.slice(0, 4).join(' '), words.slice(0, 3).join(' '), q2].filter((q) => q && q.split(/\s+/).length >= 2))];
   try {
-    for (const q of [q1, q2].filter(Boolean)) {
+    for (const q of tries) {
       for (const c of await commonsPhotos(q)) if (!cands.some((x) => x.title === c.title)) cands.push(c);
-      if (cands.length >= 6) break;
+      if (cands.length >= 8) break;
     }
   } catch (e) { console.warn('[news] photo search failed:', e.message); return null; }
   cands = cands.slice(0, 12);
-  if (!cands.length) return { v: 2, none: true, scene };
+  if (!cands.length) return { v: 3, none: true, scene };
   const list = cands.map((c, i) => `[${i + 1}] ${c.title.replace(/^File:/, '')} — ${c.desc || '(설명 없음)'}${c.cats ? ` · 분류: ${c.cats}` : ''}`).join('\n');
   const pick = await askJson(PICK_PROMPT, `장면: ${scene}\n\n후보:\n${list}`, { maxTokens: 600, temperature: 0.1, title: 'Haru Hanjang Newspaper' });
   if (!pick.ok) return null;
   const n = Number(pick.json.choice);
-  if (!(n >= 1 && n <= cands.length)) return { v: 2, none: true, scene };
+  if (!(n >= 1 && n <= cands.length)) return { v: 3, none: true, scene };
   const c = cands[n - 1];
-  return { v: 2, kind: 'photo', url: c.url, page: c.page, caption: line(pick.json.caption, 40) || line(c.desc, 40), artist: c.artist || '위키미디어 공용', artistUrl: c.artistUrl || c.page, license: c.license, licenseUrl: c.licenseUrl || c.page, scene };
+  return { v: 3, kind: 'photo', url: c.url, page: c.page, caption: line(pick.json.caption, 40) || line(c.desc, 40), artist: c.artist || '위키미디어 공용', artistUrl: c.artistUrl || c.page, license: c.license, licenseUrl: c.licenseUrl || c.page, scene };
 }
 
 /** 사용자 대화 원문이 검색어에 그대로 들어가지 않게 (8자 이상 겹치면 버림) */
@@ -240,7 +243,7 @@ async function fillIssue(row) {
 }
 /** 예전 방식으로 고른 대표 이미지(출처 문서 안의 그림: 이모지 등이 섞일 수 있었음)는 비워 새 방식으로 다시 고름 */
 async function resetOldImages() {
-  await getDb().run("UPDATE newspapers SET image = NULL WHERE status = 'published' AND image IS NOT NULL AND image NOT LIKE '%\"v\":2%'");
+  await getDb().run("UPDATE newspapers SET image = NULL WHERE status = 'published' AND image IS NOT NULL AND image NOT LIKE '%\"v\":3%'");
 }
 let filling = null;
 /** 요약이나 이미지가 비어 있는 발행된 호들을 채움 (한 번에 한 작업, 위키미디어 요청이 몰리지 않게 천천히) */
@@ -267,7 +270,7 @@ export function startNewsScheduler(intervalMs = 10 * 60_000) {
 const articleJson = (r) => {
   const [y, m] = r.issue_date.split('-').map(Number);
   let image = null; try { image = r.image ? JSON.parse(r.image) : null; } catch { /* */ }
-  if (!image || image.none || image.v !== 2) image = null; // 맞는 사진이 없거나 예전 방식이면 이미지 영역 없이
+  if (!image || image.none || !(image.v >= 2)) image = null; // 맞는 사진이 없거나 예전 방식이면 이미지 영역 없이
   return { id: r.id, issueDate: r.issue_date, year: y, month: m, weekStart: r.week_start, title: r.title, summary: r.summary || null, body: r.body, reason: r.reason, question: r.question, sources: JSON.parse(r.sources || '[]'), image };
 };
 
