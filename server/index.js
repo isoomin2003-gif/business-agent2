@@ -172,6 +172,12 @@ app.get('/api/radio/audio/:id', wrap(async (req, res) => {
 app.get('/api/samples', (req, res) => res.json({ samples: Object.entries(SAMPLE_VIDEOS).map(([id, s]) => ({ id, title: s.title, poster: s.poster })) }));
 // 어떤 저장 방식이 쓰이는지(값이나 주소는 노출하지 않음)
 const STARTED_AT = new Date().toISOString();
+// TEMP-DIAG (확인 뒤 삭제): 발행된 호의 대표 이미지가 어느 출처 문서의 어떤 파일인지 (계정 정보 없음)
+app.get('/api/diag-1bc67e35487edaff15558806', wrap(async (req, res) => {
+  const { getDb } = await import('./db.js');
+  const rows = await getDb().all("SELECT issue_date, sources, image FROM newspapers WHERE status = 'published' ORDER BY issue_date");
+  res.json(rows.map((r) => { let im = null; try { im = r.image ? JSON.parse(r.image) : r.image; } catch { /* */ } return { issue: r.issue_date, sources: JSON.parse(r.sources || '[]').map((x) => x.title), image: im && { page: im.page, kind: im.kind, caption: im.caption, credit: im.credit } }; }));
+}));
 app.get('/healthz', (req, res) => res.json({
   ok: true, db: db.kind, storage: storage.kind, startedAt: STARTED_AT,
   commit: (process.env.RENDER_GIT_COMMIT || '').slice(0, 7) || undefined,
