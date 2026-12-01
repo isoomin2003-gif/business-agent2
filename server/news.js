@@ -72,7 +72,7 @@ async function wikiSearch(lang, query, limit = 2) {
 }
 
 // ── 대표 이미지: 출처 문서의 이미지 중 게시 조건이 확인된 것만 (위키미디어 공용의 라이선스 정보로 확인) ──
-// 사진(photo): 문서 대표 이미지 우선 / 도식(illustration): 문서 안의 SVG·PNG 그림 우선. 공정 이용(Fair use)·비자유 이미지는 쓰지 않음
+// 사진(photo): 문서 대표 이미지만 / 도식(illustration): 문서 안의 SVG·PNG 그림 → 대표 이미지. 공정 이용(Fair use)·비자유 이미지는 쓰지 않음
 const FREE_LICENSE = /^(cc0|public domain|pd\b|pd-|cc[- ]by(-sa)?( \d(\.\d)?)?\b|attribution|gfdl|no restrictions)/i;
 const ICONLIKE = /(icon|logo|symbol|flag_of|commons-|wikimedia|wiki_letter|question_book|ambox|edit-clear|padlock|crystal_clear|nuvola|disambig|portal|stub|sound|speaker|loudspeaker|red_pog|location_map|blank_map)/i;
 const stripHtml = (h) => String(h || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
@@ -85,7 +85,8 @@ export async function pickImage(source, kind, caption) {
     const files = (page.images || []).map((i) => i.title).filter((t) => /\.(jpe?g|png|svg|webp|gif)$/i.test(t) && !ICONLIKE.test(t));
     const lead = page.pageimage ? `File:${page.pageimage}` : null;
     const diagrams = files.filter((t) => /\.(svg|png)$/i.test(t));
-    const order = kind === 'illustration' ? [...diagrams, lead, ...files] : [lead, ...files.filter((t) => !/\.svg$/i.test(t)), ...diagrams];
+    // 사진은 문서 대표 이미지만 (문서 안의 다른 그림은 주제와 상관없을 수 있음), 도식은 문서 안의 SVG·PNG 그림 → 대표 이미지
+    const order = kind === 'illustration' ? [...diagrams, lead] : [lead];
     const cands = [...new Set(order.filter(Boolean))].slice(0, 8);
     if (!cands.length) return null;
     // 후보 파일들의 주소·라이선스를 한 번에 (요청 수를 줄여 요청 제한을 피함)
