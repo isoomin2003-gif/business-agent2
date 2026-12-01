@@ -104,6 +104,14 @@ test('발행: 일요일 17:59에는 안 보이고 18:00부터 보임, 출처·�
   const art = n.months[11][0];
   assert.equal(art.issueDate, '2026-11-29'); assert.equal(art.year, 2026);
   assert.ok(art.title && art.body && art.reason);
+  // 한 줄 요약, 짧은 문단, 편집자 메모(대화한 요일), 대표 이미지(이용 조건이 확인된 사진 + 설명·출처)
+  assert.ok(art.summary);
+  assert.ok(art.body.split('\n\n').length >= 2);
+  assert.match(art.reason, /월요일/); // 11/23(월) 대화
+  assert.equal(art.image.kind, 'photo');
+  assert.match(art.image.url, /^https:\/\/upload\.wikimedia\.org\//);
+  assert.match(art.image.credit, /Photo Maker · CC BY-SA 4\.0/);
+  assert.ok(art.image.caption && art.image.page);
   assert.ok(art.sources.length >= 1 && art.sources.every((s) => /^https:\/\/(ko|en)\.wikipedia\.org\/wiki\//.test(s.url)));
   const e = await guest();
   assert.equal((await e.news()).body.total, 0);
@@ -118,7 +126,9 @@ test('발행 시각에 접속하지 않은 사용자: 나중에 처음 들어왔
   assert.equal(x.body.total, 1); assert.equal(y.body.total, 1);
   await fetch(`${BASE}/api/test/catch-up`, { method: 'POST' });
   assert.equal((await f.news()).body.total, 1);
-  assert.equal((await f.news()).body.months[11].length, 1);
+  const only = (await f.news()).body.months[11];
+  assert.equal(only.length, 1);
+  assert.equal(only[0].image, null); // 공정 이용(비자유) 이미지뿐이라 이미지 없이 발행
 });
 
 test('관심사가 모호하거나 출처가 없으면 그 주는 건너뜀', async () => {

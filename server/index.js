@@ -182,6 +182,15 @@ app.use('/api', memoryRouter);
 app.use('/api', wishRouter);
 app.use('/api', chatRouter);
 app.use('/api', newsRouter);
+// TEMP-DIAG (확인 뒤 삭제): 실제 위키백과에서 대표 이미지를 고르는지 (사용자 데이터 없음)
+app.get('/api/diag-9fae828b71517dc5c1962de8', async (req, res) => {
+  const { pickImage } = await import('./news.js');
+  res.json({
+    photo: await pickImage({ title: 'N서울타워', url: 'https://ko.wikipedia.org/wiki/N서울타워', lang: 'ko' }, 'photo', '남산 위의 전망 타워'),
+    illustration: await pickImage({ title: 'Bokeh', url: 'https://en.wikipedia.org/wiki/Bokeh', lang: 'en' }, 'illustration', '조리개와 보케'),
+    nonfree: await pickImage({ title: 'Spirited Away', url: 'https://en.wikipedia.org/wiki/Spirited_Away', lang: 'en' }, 'photo', '포스터'),
+  });
+});
 
 // ── 발표 시연용 (ADMIN_KEY 필요) ──
 app.post('/api/admin/star', requireAdmin, express.json(), (req, res) => {

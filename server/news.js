@@ -33,11 +33,14 @@ const PLAN_PROMPT = `[신문-계획] 너는 개인 주간신문의 편집자야.
 const WRITE_PROMPT = `[신문-기사] 너는 개인 주간신문의 기자야. 아래 '출처 원문'에서 확인한 내용만으로 질문에 답하는 짧은 기사를 써.
 - 출처 원문에 없는 사실, 숫자, 인물은 쓰지 마. 확실하지 않으면 쓰지 마.
 - 출처 원문이 영어여도 기사는 쉬운 우리말로 옮겨 써.
-- 쉽고 따뜻한 한국어. 본문은 3~4문단, 모두 합쳐 550자 이내. 문단 사이는 빈 줄.
-- 제목은 25자 이내.
-- reason: 사용자가 했던 말이 이 기사로 이어졌다는 걸 알아볼 수 있게 한 줄(60자 이내). 예) "지난주 호숫가 야경 사진이 번졌다는 이야기에서 시작했어요." 사용자 문장을 길게 그대로 옮기지 마.
+- title: 25자 이내.
+- summary: 한 줄 요약(50자 이내). 기사에서 가장 흥미로운 사실 하나를 담아.
+- body: 쉽고 따뜻한 한국어 4~5문단, 모두 합쳐 600자 이내. 이야기가 바뀌는 지점마다 새 문단, 한 문단은 1~3문장으로 짧게. 문단 사이는 빈 줄.
+- reason: 편집자 메모 한두 문장(90자 이내). 사용자가 실제로 이야기한 요일과 내용이 이 기사로 어떻게 이어졌는지 보여 줘.
+  예) "수요일에 밤 산책을 하면서 별이 잘 보이지 않는다고 이야기해서, 이번 주에는 도시의 밤하늘을 찾아봤어요." 사용자 문장을 길게 그대로 옮기지는 마.
+- image: 대표 이미지 한 장을 고를 출처 번호와 종류. 장소·행사·사물을 소개하면 kind는 "photo"(실제 사진), 원리·개념을 설명하면 "illustration"(이해를 돕는 그림·도식). caption은 이미지 아래 짧은 설명(30자 이내).
 - used: 실제로 참고한 출처 번호 목록.
-- 마지막 답은 JSON 하나만: {"title":"...","body":"...","reason":"...","used":[1,2]}`;
+- 마지막 답은 JSON 하나만: {"title":"...","summary":"...","body":"...","reason":"...","image":{"source":1,"kind":"photo","caption":"..."},"used":[1,2]}`;
 
 /** 위키백과 검색 → 원문(본문 앞부분) 확인. [{ title, url, text }] */
 async function wikiSearch(lang, query, limit = 2) {
@@ -58,6 +61,50 @@ async function wikiSearch(lang, query, limit = 2) {
     .map((p) => ({ title: p.title, url: WIKI_PAGE[lang] + encodeURIComponent(p.title.replace(/ /g, '_')), text: p.extract.replace(/\s+/g, ' ').slice(0, 1800) }));
 }
 
+// ── 대표 이미지: 출처 문서의 이미지 중 게시 조건이 확인된 것만 (위키미디어 공용의 라이선스 정보로 확인) ──
+// 사진(photo): 문서 대표 이미지 우선 / 도식(illustration): 문서 안의 SVG·PNG 그림 우선. 공정 이용(Fair use)·비자유 이미지는 쓰지 않음
+const FREE_LICENSE = /^(cc0|public domain|pd\b|pd-|cc[- ]by(-sa)?( \d(\.\d)?)?\b|attribution|gfdl|no restrictions)/i;
+const ICONLIKE = /(icon|logo|symbol|flag_of|commons-|wikimedia|wiki_letter|question_book|ambox|edit-clear|padlock|crystal_clear|nuvola|disambig|portal|stub|sound|speaker|loudspeaker|red_pog|location_map|blank_map)/i;
+const stripHtml = (h) => String(h || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+async function wikiCall(lang, params) {
+  const url = `${WIKI[lang]}?${new URLSearchParams({ format: 'json', formatversion: '2', origin: '*', ...params })}`;
+  const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 10000);
+  try {
+    const r = await fetch(url, { headers: { 'User-Agent': UA, 'Api-User-Agent': UA }, signal: ctrl.signal });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return await r.json();
+  } finally { clearTimeout(timer); }
+}
+/** 출처 문서(source)에서 대표 이미지 하나 → { url, page, caption, credit, license, kind } | null */
+export async function pickImage(source, kind, caption) {
+  try {
+    const lang = source.lang || (/\/\/en\./.test(source.url) ? 'en' : 'ko');
+    const r = await wikiCall(lang, { action: 'query', prop: 'pageimages|images', titles: source.title, piprop: 'name', imlimit: '40', redirects: '1' });
+    const page = r?.query?.pages?.[0] || {};
+    const files = (page.images || []).map((i) => i.title).filter((t) => /\.(jpe?g|png|svg|webp|gif)$/i.test(t) && !ICONLIKE.test(t));
+    const lead = page.pageimage ? `File:${page.pageimage}` : null;
+    const diagrams = files.filter((t) => /\.(svg|png)$/i.test(t));
+    const order = kind === 'illustration' ? [...diagrams, lead, ...files] : [lead, ...files.filter((t) => !/\.svg$/i.test(t)), ...diagrams];
+    const tried = new Set();
+    for (const f of order) {
+      if (!f || tried.has(f) || tried.size >= 6) continue;
+      tried.add(f);
+      const info = await wikiCall(lang, { action: 'query', titles: f, prop: 'imageinfo', iiprop: 'url|extmetadata', iiurlwidth: '800' });
+      const ii = info?.query?.pages?.[0]?.imageinfo?.[0];
+      const meta = ii?.extmetadata || {};
+      const license = stripHtml(meta.LicenseShortName?.value);
+      if (!ii?.thumburl || !license || !FREE_LICENSE.test(license) || /fair use|non-free|비자유/i.test(license + stripHtml(meta.UsageTerms?.value))) continue;
+      const artist = stripHtml(meta.Artist?.value).slice(0, 60);
+      return {
+        url: ii.thumburl, page: ii.descriptionurl || ii.descriptionshorturl || '', kind: /\.svg$/i.test(f) || kind === 'illustration' ? 'illustration' : 'photo',
+        caption: line(caption || stripHtml(meta.ImageDescription?.value), 40),
+        credit: `${artist ? `${artist} · ` : ''}${license}`, license, licenseUrl: stripHtml(meta.LicenseUrl?.value) || '',
+      };
+    }
+  } catch (e) { console.warn('[news] image failed:', e.message); }
+  return null;
+}
+
 /** 사용자 대화 원문이 검색어에 그대로 들어가지 않게 (8자 이상 겹치면 버림) */
 function cleanQuery(q, answers, nickname) {
   const s = line(q, 40).replace(/["'“”‘’]/g, '');
@@ -74,8 +121,10 @@ function cleanQuery(q, answers, nickname) {
  */
 export async function draftIssue(turns, nickname) {
   if (!turns.length) return { status: 'skipped', skip_reason: 'no_conversation' };
-  // 1) 계획 (대화의 질문과 답만 보냄 — 닉네임·계정 정보 없음)
-  const convo = turns.map((t) => `질문: ${t.question}\n답: ${t.answer}`).join('\n');
+  // 1) 계획 (대화한 요일과 질문·답만 보냄 — 닉네임·계정 정보 없음). 요일은 편집자 메모("수요일에 ~ 이야기해서")에 씀
+  const DOW = ['일', '월', '화', '수', '목', '금', '토'];
+  const dow = (d) => (d ? `${DOW[new Date(`${d}T00:00:00Z`).getUTCDay()]}요일 ` : '');
+  const convo = turns.map((t) => `${dow(t.day)}질문: ${t.question}\n답: ${t.answer}`).join('\n');
   const plan = await askJson(PLAN_PROMPT, `이번 주 대화:\n${convo}`, { maxTokens: 1500, temperature: 0.3, title: 'Haru Hanjang Newspaper' });
   if (!plan.ok) return { status: 'retry', step: 'plan', why: plan.status, raw: plan.raw };
   if (plan.json.skip || !plan.json.question) return { status: 'skipped', skip_reason: `vague: ${line(plan.json.reason, 80)}` };
@@ -89,30 +138,36 @@ export async function draftIssue(turns, nickname) {
   const sources = [];
   try {
     for (const [lang, q] of queries) {
-      for (const s of await wikiSearch(lang, q)) if (!sources.some((x) => x.url === s.url) && sources.length < 5) sources.push(s); // 한국어 최대 4 + 영어 최소 1
+      for (const s of (await wikiSearch(lang, q)).map((x) => ({ ...x, lang }))) if (!sources.some((x) => x.url === s.url) && sources.length < 5) sources.push(s); // 한국어 최대 4 + 영어 최소 1
     }
   } catch (e) { console.warn('[news] search failed:', e.message); return { status: 'retry', step: 'search', why: e.message, queries }; }
   if (!sources.length) return { status: 'skipped', skip_reason: 'no_sources', queries };
   // 3) 작성: 원문에서 확인한 내용만
   const question = line(plan.json.question, 100);
   const srcText = sources.map((s, i) => `[${i + 1}] ${s.title} (${s.url})\n원문: ${s.text}`).join('\n\n');
-  const art = await askJson(WRITE_PROMPT, `질문: ${question}\n관심사가 드러난 말(요약): ${line(plan.json.evidence, 60)}\n\n출처 원문:\n${srcText}`, { maxTokens: 3000, temperature: 0.4, timeoutMs: 40000, title: 'Haru Hanjang Newspaper' });
+  const art = await askJson(WRITE_PROMPT, `질문: ${question}\n관심사가 드러난 말(요약): ${line(plan.json.evidence, 60)}\n\n이번 주 대화:\n${convo}\n\n출처 원문:\n${srcText}`, { maxTokens: 3000, temperature: 0.4, timeoutMs: 40000, title: 'Haru Hanjang Newspaper' });
   if (!art.ok) return { status: 'retry', step: 'write', why: art.status, raw: art.raw, queries };
   const used = (Array.isArray(art.json.used) ? art.json.used : []).map(Number).filter((n) => n >= 1 && n <= sources.length);
-  const title = line(art.json.title, 60), body = String(art.json.body || '').trim().slice(0, 1400), reason = line(art.json.reason, 120);
+  const title = line(art.json.title, 60), body = String(art.json.body || '').trim().replace(/\n{3,}/g, '\n\n').slice(0, 1600), reason = line(art.json.reason, 160);
+  const summary = line(art.json.summary, 90);
   if (!title || !body || !used.length) return { status: 'skipped', skip_reason: 'no_grounded_article', queries };
-  return { status: 'published', title, body, reason, question, queries, sources: [...new Set(used)].map((n) => ({ title: sources[n - 1].title, url: sources[n - 1].url })) };
+  // 4) 대표 이미지 (못 찾으면 이미지 없이 발행)
+  const im = art.json.image || {};
+  const srcIdx = Number(im.source) >= 1 && Number(im.source) <= sources.length ? Number(im.source) : used[0];
+  let image = await pickImage(sources[srcIdx - 1], im.kind === 'illustration' ? 'illustration' : 'photo', im.caption);
+  for (const n of used) { if (image) break; if (n !== srcIdx) image = await pickImage(sources[n - 1], im.kind, im.caption); }
+  return { status: 'published', title, summary, body, reason, question, queries, image, sources: [...new Set(used)].map((n) => ({ title: sources[n - 1].title, url: sources[n - 1].url })) };
 }
 
 /** 한 사람의 한 주 기사를 만들어 'published' | 'skipped' 줄로 저장 ('retry'는 저장하지 않음) */
 async function buildIssue(user, weekStart) {
   const db = getDb();
-  const turns = await db.all("SELECT question, answer FROM chat_turns WHERE user_id = ? AND week_start = ? AND status = 'answered' ORDER BY day, seq", [user.id, weekStart]);
+  const turns = await db.all("SELECT day, question, answer FROM chat_turns WHERE user_id = ? AND week_start = ? AND status = 'answered' ORDER BY day, seq", [user.id, weekStart]);
   const d = await draftIssue(turns, user.nickname);
   if (d.status === 'retry') return 'retry';
-  await db.run(`INSERT INTO newspapers (id, user_id, week_start, issue_date, publish_at, status, skip_reason, title, body, reason, question, sources, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`, [crypto.randomUUID(), user.id, weekStart, issueDateOf(weekStart), new Date(publishAtOf(weekStart)).toISOString(),
-    d.status, d.skip_reason || null, d.title || null, d.body || null, d.reason || null, d.question || null, d.sources ? JSON.stringify(d.sources) : null, nowIso()]);
+  await db.run(`INSERT INTO newspapers (id, user_id, week_start, issue_date, publish_at, status, skip_reason, title, summary, body, reason, question, sources, image, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`, [crypto.randomUUID(), user.id, weekStart, issueDateOf(weekStart), new Date(publishAtOf(weekStart)).toISOString(),
+    d.status, d.skip_reason || null, d.title || null, d.summary || null, d.body || null, d.reason || null, d.question || null, d.sources ? JSON.stringify(d.sources) : null, d.image ? JSON.stringify(d.image) : null, nowIso()]);
   return d.status;
 }
 
@@ -156,7 +211,8 @@ export function startNewsScheduler(intervalMs = 10 * 60_000) {
 
 const articleJson = (r) => {
   const [y, m] = r.issue_date.split('-').map(Number);
-  return { id: r.id, issueDate: r.issue_date, year: y, month: m, weekStart: r.week_start, title: r.title, body: r.body, reason: r.reason, question: r.question, sources: JSON.parse(r.sources || '[]') };
+  let image = null; try { image = r.image ? JSON.parse(r.image) : null; } catch { /* */ }
+  return { id: r.id, issueDate: r.issue_date, year: y, month: m, weekStart: r.week_start, title: r.title, summary: r.summary || null, body: r.body, reason: r.reason, question: r.question, sources: JSON.parse(r.sources || '[]'), image };
 };
 
 export const newsRouter = express.Router();

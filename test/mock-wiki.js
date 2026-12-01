@@ -1,4 +1,5 @@
-// 테스트용 위키백과 API 모의 서버: 검색(list=search)과 원문(prop=extracts). 'zzzz'는 결과 없음. 받은 검색어를 기록
+// 테스트용 위키백과 API 모의 서버: 검색(list=search), 원문(prop=extracts), 대표 이미지(prop=pageimages|images), 파일 정보(prop=imageinfo)
+// 'zzzz'는 결과 없음. 받은 검색어를 기록. 트로트 문서의 이미지는 공정 이용(비자유)이라 쓰지 않아야 함
 import http from 'node:http';
 
 const PAGES = {
@@ -9,6 +10,19 @@ const PAGES = {
   'Trot (music)': 'Trot is a genre of Korean popular music, known for its repetitive rhythm and emotional vocal style. It is one of the oldest forms of Korean pop music.',
 };
 const SEARCH = { 보케: ['보케'], '야경 사진': ['야경 사진'], bokeh: ['Bokeh'], 트로트: ['트로트'], 'trot music': ['Trot (music)'] };
+// 문서 대표 이미지와 문서 안 이미지
+const PAGE_IMAGES = {
+  보케: { pageimage: 'Bokeh_lights.jpg', images: ['File:Commons-logo.svg', 'File:Bokeh_lights.jpg', 'File:Aperture_diagram.svg'] },
+  '야경 사진': { pageimage: 'Night_city.jpg', images: ['File:Night_city.jpg'] },
+  트로트: { pageimage: 'Trot_album_cover.jpg', images: ['File:Trot_album_cover.jpg'] },
+  'Trot (music)': { images: [] },
+};
+const FILES = {
+  'File:Bokeh_lights.jpg': { license: 'CC BY-SA 4.0', artist: '<a href="#">Photo Maker</a>', desc: '밤 불빛의 보케' },
+  'File:Aperture_diagram.svg': { license: 'Public domain', artist: 'Diagram Author', desc: '조리개 도식' },
+  'File:Night_city.jpg': { license: 'CC BY 2.0', artist: 'Night Shooter', desc: '도시 야경' },
+  'File:Trot_album_cover.jpg': { license: 'Fair use', artist: 'Label', desc: '앨범 표지' },
+};
 
 export function startMockWiki(port = 0) {
   const queries = [];
@@ -24,6 +38,20 @@ export function startMockWiki(port = 0) {
     if (p.get('prop') === 'extracts') {
       const pages = (p.get('titles') || '').split('|').filter((t) => PAGES[t]).map((t) => ({ title: t, extract: PAGES[t] + ' '.repeat(10) + PAGES[t] }));
       return res.end(JSON.stringify({ query: { pages } }));
+    }
+    if (p.get('prop') === 'pageimages|images') {
+      const t = p.get('titles'); const im = PAGE_IMAGES[t] || {};
+      return res.end(JSON.stringify({ query: { pages: [{ title: t, pageimage: im.pageimage, images: (im.images || []).map((title) => ({ title })) }] } }));
+    }
+    if (p.get('prop') === 'imageinfo') {
+      const t = p.get('titles'); const f = FILES[t];
+      if (!f) return res.end(JSON.stringify({ query: { pages: [{ title: t, missing: true }] } }));
+      const name = t.replace(/^File:/, '');
+      return res.end(JSON.stringify({ query: { pages: [{ title: t, imageinfo: [{
+        thumburl: `https://upload.wikimedia.org/wikipedia/commons/thumb/x/xx/${name}/800px-${name}${name.endsWith('.svg') ? '.png' : ''}`,
+        descriptionurl: `https://commons.wikimedia.org/wiki/${encodeURIComponent(t)}`,
+        extmetadata: { LicenseShortName: { value: f.license }, Artist: { value: f.artist }, ImageDescription: { value: f.desc }, LicenseUrl: { value: 'https://creativecommons.org/licenses/by-sa/4.0' } },
+      }] }] } }));
     }
     res.end('{}');
   });

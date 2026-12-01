@@ -79,7 +79,15 @@ export function diaryTurn(system, user) {
   }
   if (system.startsWith('[신문-기사]')) {
     const titles = [...user.matchAll(/\[(\d+)\] (.+?) \(/g)].map((m) => m[2]);
-    return { title: `${titles[0]} 이야기`, body: `${titles[0]}에 대해 출처에서 확인한 내용입니다.\n\n두 번째 문단입니다.`, reason: '지난주 사진 이야기에서 시작했어요.', used: [1] };
+    const day = user.match(/(.요일) 질문/)?.[1] || '이번 주';
+    const long = /트로트/.test(titles[0]);
+    return {
+      title: long ? '할머니 집 라디오에서 흘러나오던 옛날 노래, 트로트는 어떻게 오래 사랑받았을까' : `${titles[0]} 이야기`,
+      summary: `${titles[0]}에서 가장 흥미로운 사실 한 줄`,
+      body: `${titles[0]}에 대해 출처에서 확인한 내용입니다.\n\n두 번째 문단입니다. 이야기가 바뀌었어요.\n\n세 번째 문단입니다.`,
+      reason: `${day}에 나눈 이야기에서 시작해, 이번 주에는 ${titles[0]}을(를) 찾아봤어요.`,
+      image: { source: 1, kind: 'photo', caption: `${titles[0]} 사진` }, used: [1],
+    };
   }
   return null;
 }

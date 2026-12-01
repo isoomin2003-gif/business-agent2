@@ -15,7 +15,19 @@ const pct = (v, total) => `${(v / total) * 100}%`;
 /** n월 표지를 그림에서 잘라 보여 주는 배경 스타일 */
 const coverStyle = (month) => { const s = slot(month); return `background-image:url(${IMG});background-size:${(W / s.w) * 100}% auto;background-position:${(s.x / (W - s.w)) * 100}% ${(s.y / (H - s.h)) * 100}%;aspect-ratio:${s.w}/${s.h}`; };
 
-const paragraphs = (text) => String(text || '').split(/\n+/).map((p) => p.trim()).filter(Boolean).map((p) => `<p>${esc(p)}</p>`).join('');
+/** 본문 → 짧은 문단들. 빈 줄로 나뉜 문단은 그대로, 너무 긴 한 덩어리(예전 호)는 2~3문장씩 나눔 */
+function paragraphs(text) {
+  let ps = String(text || '').split(/\n\s*\n|\n/).map((p) => p.trim()).filter(Boolean);
+  ps = ps.flatMap((p) => {
+    if (p.length < 220) return [p];
+    const sents = p.match(/[^.!?。]+[.!?。]+["”’)]?\s*|[^.!?。]+$/g) || [p];
+    const out = []; let cur = '';
+    for (const t of sents) { if (cur && (cur + t).length > 160) { out.push(cur.trim()); cur = ''; } cur += t; }
+    if (cur.trim()) out.push(cur.trim());
+    return out;
+  });
+  return ps.map((p) => `<p>${esc(p)}</p>`).join('');
+}
 const host = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
 
 export async function openNewsstand() {
@@ -45,16 +57,30 @@ export async function openNewsstand() {
     } else {
       const a = list[idx];
       const years = [...new Set(list.map((x) => x.year))];
-      m.body.innerHTML = `<article class="news-paper">
-        <div class="news-top">${back}<span class="news-pos">${month}월 · ${idx + 1} / ${list.length}</span></div>
-        ${years.length > 1 ? `<div class="news-years" role="group" aria-label="연도 바로가기">${years.map((y) => `<button class="chip${y === a.year ? ' on' : ''}" data-y="${y}">${y}년</button>`).join('')}</div>` : ''}
-        <header class="news-mast"><span>하루 한 장 주간신문</span><time datetime="${a.issueDate}">${koDate(a.issueDate)} 발행</time></header>
-        <h3 class="news-title">${esc(a.title)}</h3>
-        <div class="news-body">${paragraphs(a.body)}</div>
-        ${a.reason ? `<p class="news-reason"><b>이번 주에 이 주제를 고른 이유</b> ${esc(a.reason)}</p>` : ''}
-        ${a.sources?.length ? `<div class="news-sources"><b>출처</b><ol>${a.sources.map((s) => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title || s.url)}</a> <small>${esc(host(s.url))}</small></li>`).join('')}</ol></div>` : ''}
-        <nav class="news-nav"><button class="btn" data-a="newer" ${idx === 0 ? 'disabled' : ''}>← 최신 호</button><button class="btn" data-a="older" ${idx >= list.length - 1 ? 'disabled' : ''}>이전 호 →</button></nav>
+      const older = list[idx + 1], newer = list[idx - 1];
+      const dot = (d) => d.replaceAll('-', '.');
+      const img = a.image?.url ? `<figure class="np-figure">
+          <img src="${esc(a.image.url)}" alt="${esc(a.image.caption || a.title)}" loading="lazy" referrerpolicy="no-referrer">
+          <figcaption>${a.image.caption ? `<span>${esc(a.image.caption)}</span>` : ''}<small>이미지: ${a.image.page ? `<a href="${esc(a.image.page)}" target="_blank" rel="noopener noreferrer">${esc(a.image.credit || '위키미디어 공용')}</a>` : esc(a.image.credit || '')}${a.image.kind === 'illustration' ? ' · 도식' : ''}</small></figcaption>
+        </figure>` : '';
+      m.body.innerHTML = `<article class="np" aria-label="${esc(a.title)}">
+        <div class="np-top">${back}<span class="np-pos">${month}월호 · ${idx + 1} / ${list.length}</span></div>
+        ${years.length > 1 ? `<div class="np-years" role="group" aria-label="연도 바로가기">${years.map((y) => `<button class="chip${y === a.year ? ' on' : ''}" data-y="${y}">${y}년</button>`).join('')}</div>` : ''}
+        <header class="np-mast"><span class="np-name">하루 한 장 주간신문</span><time datetime="${a.issueDate}">${a.year}년 ${koDate(a.issueDate).replace(/^\d+년 /, '').replace(/\s*\((.)\)$/, ' $1요일')} 발행</time></header>
+        <h3 class="np-title">${esc(a.title)}</h3>
+        ${a.summary ? `<p class="np-summary">${esc(a.summary)}</p>` : ''}
+        ${img}
+        <div class="np-body">${paragraphs(a.body)}</div>
+        ${a.reason ? `<aside class="np-memo"><b>✎ 이번 주에 이 주제를 고른 이유</b><p>${esc(a.reason)}</p></aside>` : ''}
+        ${a.sources?.length ? `<section class="np-sources"><b>기사 원문</b><ol>${a.sources.map((s) => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title || s.url)}</a> <small>${esc(host(s.url))}</small></li>`).join('')}</ol></section>` : ''}
+        <nav class="np-nav" aria-label="호 넘기기">
+          <button class="btn" data-a="older" ${older ? '' : 'disabled'}><span>◀ 지난 호</span><small>${older ? dot(older.issueDate) : '없음'}</small></button>
+          <span class="np-now">${dot(a.issueDate)}</span>
+          <button class="btn" data-a="newer" ${newer ? '' : 'disabled'}><span>다음 호 ▶</span><small>${newer ? dot(newer.issueDate) : '없음'}</small></button>
+        </nav>
       </article>`;
+      const fig = m.body.querySelector('.np-figure img');
+      if (fig) fig.onerror = () => fig.closest('figure').remove(); // 이미지를 못 불러오면 본문이 요약 바로 다음에 이어짐
       m.body.querySelector('[data-a=newer]').onclick = () => reader(month, idx - 1);
       m.body.querySelector('[data-a=older]').onclick = () => reader(month, idx + 1);
       m.body.querySelectorAll('[data-y]').forEach((b) => { b.onclick = () => reader(month, list.findIndex((x) => x.year === Number(b.dataset.y))); });
