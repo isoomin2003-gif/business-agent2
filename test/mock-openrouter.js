@@ -79,7 +79,11 @@ export function diaryTurn(system, user) {
   }
   if (system.startsWith('[신문-보충]')) {
     const t = user.match(/제목: (.+)/)?.[1] || '';
-    return { summary: `${t}의 핵심 한 줄`, image: { source: 1, kind: 'photo', caption: '예전 호 대표 사진' } };
+    return { summary: `${t}의 핵심 한 줄`, image: /트로트/.test(t) ? { scene: '오래된 라디오', query_en: 'old radio sheet music' } : { scene: '해 질 녘 불 켜진 상가 거리', query_en: 'city street at dusk shop signs lit windows' } };
+  }
+  if (system.startsWith('[신문-사진]')) {
+    const m = [...user.matchAll(/\[(\d+)\] ([^\n]+)/g)].find((x) => /shop|sign|상가/i.test(x[2]));
+    return m ? { choice: Number(m[1]), caption: '해 질 녘 간판에 불이 켜진 상가 거리' } : { choice: 0, caption: '' };
   }
   if (system.startsWith('[신문-기사]')) {
     const titles = [...user.matchAll(/\[(\d+)\] (.+?) \(/g)].map((m) => m[2]);
@@ -90,7 +94,7 @@ export function diaryTurn(system, user) {
       summary: `${titles[0]}에서 가장 흥미로운 사실 한 줄`,
       body: `${titles[0]}에 대해 출처에서 확인한 내용입니다.\n\n두 번째 문단입니다. 이야기가 바뀌었어요.\n\n세 번째 문단입니다.`,
       reason: `${day}에 나눈 이야기에서 시작해, 이번 주에는 ${titles[0]}을(를) 찾아봤어요.`,
-      image: { source: 1, kind: 'photo', caption: `${titles[0]} 사진` }, used: [1],
+      image: long ? { scene: '오래된 라디오 앞의 노래 악보', query_en: 'old radio sheet music', query_en_alt: 'old radio' } : { scene: '해 질 녘, 상가 간판과 건물 창문에 불이 켜진 도심 거리', query_en: 'city street at dusk shop signs lit windows', query_en_alt: 'city dusk street' }, used: [1],
     };
   }
   return null;

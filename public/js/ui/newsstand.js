@@ -59,9 +59,13 @@ export async function openNewsstand() {
       const years = [...new Set(list.map((x) => x.year))];
       const older = list[idx + 1], newer = list[idx - 1];
       const dot = (d) => d.replaceAll('-', '.');
-      const img = a.image?.url ? `<figure class="np-figure">
-          <img src="${esc(a.image.url)}" alt="${esc(a.image.caption || a.title)}" loading="lazy" referrerpolicy="no-referrer">
-          <figcaption>${a.image.caption ? `<span>${esc(a.image.caption)}</span>` : ''}<small>이미지: ${a.image.page ? `<a href="${esc(a.image.page)}" target="_blank" rel="noopener noreferrer">${esc(a.image.credit || '위키미디어 공용')}</a>` : esc(a.image.credit || '')}${a.image.kind === 'illustration' ? ' · 도식' : ''}</small></figcaption>
+      // 대표 사진 (16:9). 캡션은 사진에 보이는 것 한 줄, 그 아래 사진가·제공처와 라이선스를 짧은 이름 링크로 (긴 주소는 보이지 않게)
+      const im = a.image;
+      const who = im ? (/^https?:\/\//.test(im.artist || '') ? host(im.artist) || '사진 제공처' : (im.artist || '위키미디어 공용')) : '';
+      const link = (href, text) => (href ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>` : esc(text));
+      const img = im?.url ? `<figure class="np-figure">
+          <div class="np-photo"><img src="${esc(im.url)}" alt="${esc(im.caption || '')}" loading="lazy" referrerpolicy="no-referrer"></div>
+          <figcaption>${im.caption ? `<span class="np-cap">${esc(im.caption)}</span>` : ''}<small>사진 ${link(im.artistUrl || im.page, who)} · ${link(im.licenseUrl, im.license || '라이선스')} · ${link(im.page, '원본')}</small></figcaption>
         </figure>` : '';
       m.body.innerHTML = `<article class="np" aria-label="${esc(a.title)}">
         <div class="np-top">${back}<span class="np-pos">${month}월호 · ${idx + 1} / ${list.length}</span></div>

@@ -19,7 +19,7 @@ before(async () => {
   orr = await startMockOpenRouter(0, orLog);
   wiki = await startMockWiki();
   proc = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', 'server/index.js'], {
-    env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, ADMIN_KEY: '', DATABASE_URL: '', SUPABASE_URL: '', OPENROUTER_API_KEY: 'k', OPENROUTER_BASE_URL: `${orr.url}/api/v1`, WIKI_API_KO: wiki.url, WIKI_API_EN: wiki.url, ALLOW_TEST_CLOCK: '1' },
+    env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, ADMIN_KEY: '', DATABASE_URL: '', SUPABASE_URL: '', OPENROUTER_API_KEY: 'k', OPENROUTER_BASE_URL: `${orr.url}/api/v1`, WIKI_API_KO: wiki.url, WIKI_API_EN: wiki.url, WIKI_API_COMMONS: wiki.url, ALLOW_TEST_CLOCK: '1' },
     stdio: ['ignore', 'ignore', 'inherit'],
   });
   for (let i = 0; i < 80; i++) { try { if ((await fetch(`${BASE}/healthz`)).ok) return; } catch { /* */ } await new Promise((r) => setTimeout(r, 100)); }
@@ -108,10 +108,13 @@ test('발행: 일요일 17:59에는 안 보이고 18:00부터 보임, 출처·�
   assert.ok(art.summary);
   assert.ok(art.body.split('\n\n').length >= 2);
   assert.match(art.reason, /월요일/); // 11/23(월) 대화
-  assert.equal(art.image.kind, 'photo');
-  assert.match(art.image.url, /^https:\/\/upload\.wikimedia\.org\//);
-  assert.match(art.image.credit, /Photo Maker · CC BY-SA 4\.0/);
-  assert.ok(art.image.caption && art.image.page);
+  // 대표 사진: 본문 장면으로 검색 → 이모지·세로·저해상도·공정 이용·관련 없는 사진은 빼고 장면과 맞는 사진, 캡션은 그 사진에 보이는 것
+  assert.equal(art.image.v, 2);
+  assert.match(art.image.page, /Shopping_street_at_dusk|Shopping%20street%20at%20dusk/);
+  assert.equal(art.image.caption, '해 질 녘 간판에 불이 켜진 상가 거리');
+  assert.equal(art.image.artist, 'Street Shooter'); assert.match(art.image.artistUrl, /^https:\/\/commons\.wikimedia\.org\/wiki\/User:/);
+  assert.equal(art.image.license, 'CC BY-SA 4.0'); assert.ok(art.image.licenseUrl);
+  assert.ok(wiki.queries.some((q) => q.startsWith('commons:city street at dusk')));
   assert.ok(art.sources.length >= 1 && art.sources.every((s) => /^https:\/\/(ko|en)\.wikipedia\.org\/wiki\//.test(s.url)));
   const e = await guest();
   assert.equal((await e.news()).body.total, 0);
@@ -156,7 +159,7 @@ test('월호 배치: 다섯 번째 일요일, 월말(11/29 주 → 12월호), �
   assert.deepEqual(n.months[12].map((a) => a.issueDate), ['2026-12-06']);
 });
 
-test('이미 발행된 예전 호(요약·이미지 없음)를 가판대를 열 때 채움: 제목·본문은 그대로, 이용 조건이 확인된 이미지만', async () => {
+test('이미 발행된 예전 호(요약·이미지 없음, 예전 방식으로 고른 이모지)를 가판대를 열 때 채움: 제목·본문은 그대로, 이용 조건이 확인된 이미지만', async () => {
   const o = await guest();
   await talk(o, '2026-10-07T20:00:00', '밤에 호수에 비친 불빛을 찍었는데 사진에서는 다 번졌어'); // 10/11 발행
   await talk(o, '2026-10-14T20:00:00', '할머니 집에서 듣던 옛날 노래가 생각나'); // 10/18 발행 (트로트: 공정 이용 이미지뿐)
@@ -165,11 +168,14 @@ test('이미 발행된 예전 호(요약·이미지 없음)를 가판대를 열 
   // 예전 방식으로 발행된 호처럼 요약·이미지를 비움
   const { DatabaseSync } = await import('node:sqlite');
   const d = new DatabaseSync(path.join(dataDir, 'haru.sqlite'));
-  d.prepare("UPDATE newspapers SET summary = NULL, image = NULL WHERE issue_date IN ('2026-10-11', '2026-10-18')").run(); d.close();
+  d.prepare("UPDATE newspapers SET summary = NULL, image = NULL WHERE issue_date = '2026-10-18'").run();
+  // 예전 방식(출처 문서 안의 그림)으로 나무 이모지가 골라져 있던 호 → 새 방식으로 다시 고름
+  d.prepare(`UPDATE newspapers SET summary = NULL, image = '{"url":"https://upload.wikimedia.org/x/Emojione_1F333.svg","page":"https://commons.wikimedia.org/wiki/File:Emojione_1F333.svg","kind":"illustration","caption":"해 질 녘 도시를 밝히는 건물 조명과 간판의 불빛"}' WHERE issue_date = '2026-10-11'`).run(); d.close();
   const after = (await o.news()).body.months[10];
   const byDate = Object.fromEntries(after.map((a) => [a.issueDate, a]));
   assert.ok(byDate['2026-10-11'].summary && byDate['2026-10-18'].summary);
-  assert.equal(byDate['2026-10-11'].image.credit, 'Photo Maker · CC BY-SA 4.0');
+  assert.match(byDate['2026-10-11'].image.page, /Shopping/); // 이모지 대신 장면과 맞는 사진
+  assert.doesNotMatch(JSON.stringify(after), /Emojione/);
   assert.equal(byDate['2026-10-18'].image, null); // 쓸 수 있는 이미지가 없으면 이미지 없이
   for (const a of before) { assert.equal(byDate[a.issueDate].title, a.title); assert.equal(byDate[a.issueDate].body, a.body); }
 });

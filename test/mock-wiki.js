@@ -43,6 +43,22 @@ export function startMockWiki(port = 0) {
       const t = p.get('titles'); const im = PAGE_IMAGES[t] || {};
       return res.end(JSON.stringify({ query: { pages: [{ title: t, pageimage: im.pageimage, images: (im.images || []).map((title) => ({ title })) }] } }));
     }
+    if (p.get('generator') === 'search') { // 위키미디어 공용 사진 검색 (대표 사진)
+      const q = p.get('gsrsearch') || ''; queries.push(`commons:${q}`);
+      const mk = (title, w, h, mime, license, desc, artist = 'Photo Maker', cats = '') => ({ title, imageinfo: [{
+        thumburl: `https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/${encodeURIComponent(title.slice(5))}/1280px-x.jpg`, descriptionurl: `https://commons.wikimedia.org/wiki/${encodeURIComponent(title)}`,
+        width: w, height: h, mime, extmetadata: { LicenseShortName: { value: license }, LicenseUrl: { value: 'https://creativecommons.org/licenses/by-sa/4.0' }, ImageDescription: { value: desc }, Artist: { value: `<a href="//commons.wikimedia.org/wiki/User:${artist}">${artist}</a>` }, Categories: { value: cats } } }] });
+      let pages = [];
+      if (/dusk|night|lake|city/i.test(q)) pages = [
+        mk('File:Emojione 1F333.svg', 2000, 2000, 'image/png', 'CC BY-SA 4.0', 'Deciduous tree emoji'), // 이모지 (제외)
+        mk('File:Shop street portrait.jpg', 1000, 1600, 'image/jpeg', 'CC BY-SA 4.0', 'Shop signs at dusk (portrait)'), // 세로 사진 (제외)
+        mk('File:Tiny dusk street.jpg', 640, 360, 'image/jpeg', 'CC BY-SA 4.0', 'Small photo of a street at dusk'), // 너무 작음 (제외)
+        mk('File:Dusk shopping street poster.jpg', 1920, 1080, 'image/jpeg', 'Fair use', 'Movie poster'), // 공정 이용 (제외)
+        mk('File:Tree in a park.jpg', 1920, 1080, 'image/jpeg', 'CC BY 2.0', 'A single tree in a city park in daylight'), // 관련 없음 (AI가 안 고름)
+        mk('File:Shopping street at dusk with lit signs.jpg', 1920, 1080, 'image/jpeg', 'CC BY-SA 4.0', 'A shopping street at dusk with illuminated shop signs and lit windows', 'Street Shooter', 'Night in Seoul|Shopping streets'),
+      ];
+      return res.end(JSON.stringify({ query: { pages } }));
+    }
     if (p.get('prop') === 'imageinfo') {
       const pages = (p.get('titles') || '').split('|').map((t) => {
         const f = FILES[t];

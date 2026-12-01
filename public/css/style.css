@@ -625,3 +625,9 @@ textarea#d-text { font-size: 18px; line-height: 1.8; }
   .np .np-nav .btn { width: 116px; }
 }
 .newsstand .np { border-bottom: 0; border-radius: 6px 6px 0 0; }
+
+/* 대표 사진: 가로로 긴 16:9, 캡션 한 줄 + 작은 출처 줄 */
+.np .np-photo { aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid #8a7458; background: #efe6cf; }
+.np .np-photo img { width: 100%; height: 100%; max-height: none; object-fit: cover; border: 0; }
+.np .np-figure figcaption .np-cap { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np .np-figure figcaption small a { color: #6b5a48; }
