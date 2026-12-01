@@ -85,7 +85,7 @@ const PICK_PROMPT = `[신문-사진] 너는 신문 사진 편집자야. 아래 �
 - caption: 고른 사진의 설명에 실제로 적혀 있는 내용만으로, 사진에 보이는 것을 한 줄(30자 이내) 한국어로. 기사 내용을 덧붙이지 마.
 - 마지막 답은 JSON 하나만: {"choice":번호 또는 0,"caption":"..."}`;
 /** 공용에서 사진 후보 검색 → [{ title, url, page, width, height, desc, artist, artistUrl, license, licenseUrl }] */
-export async function commonsPhotos(query, raw = false) {
+async function commonsPhotos(query) {
   const r = await wikiCall('commons', { action: 'query', generator: 'search', gsrnamespace: '6', gsrsearch: `${query} filetype:bitmap`, gsrlimit: '20', prop: 'imageinfo', iiprop: 'url|size|mime|extmetadata', iiurlwidth: '1280' });
   return (r?.query?.pages || []).map((pg) => {
     const ii = pg.imageinfo?.[0] || {}; const meta = ii.extmetadata || {};
@@ -93,8 +93,8 @@ export async function commonsPhotos(query, raw = false) {
       desc: stripHtml(meta.ImageDescription?.value).slice(0, 220), cats: stripHtml(meta.Categories?.value).slice(0, 160),
       artist: stripHtml(meta.Artist?.value).slice(0, 60), artistUrl: firstHref(meta.Artist?.value),
       license: stripHtml(meta.LicenseShortName?.value), licenseUrl: stripHtml(meta.LicenseUrl?.value), usage: stripHtml(meta.UsageTerms?.value) };
-  }).filter((c) => raw || (c.url && c.mime === 'image/jpeg' && c.width >= 1000 && c.width / c.height >= 1.3 && c.width / c.height <= 2.4
-    && FREE_LICENSE.test(c.license) && !/fair use|non-free/i.test(c.license + c.usage) && !NOT_PHOTO.test(`${c.title} ${c.desc} ${c.cats}`)));
+  }).filter((c) => c.url && c.mime === 'image/jpeg' && c.width >= 1000 && c.width / c.height >= 1.3 && c.width / c.height <= 2.4
+    && FREE_LICENSE.test(c.license) && !/fair use|non-free/i.test(c.license + c.usage) && !NOT_PHOTO.test(`${c.title} ${c.desc} ${c.cats}`));
 }
 /** 장면(scene)에 맞는 대표 사진 → { v: 3, url, page, caption, artist, artistUrl, license, licenseUrl, scene } | { v: 3, none: true } | null(연결 실패: 다음에 다시) */
 export async function findScenePhoto(req) {
