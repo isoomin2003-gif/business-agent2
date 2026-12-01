@@ -1,12 +1,13 @@
 // 공원: 확정 배경 그림(소원 나무인 초록 나무, 달빛 호수, 랜턴, 5인용 긴 벤치, 집 모양 표지판) 위에 기능을 연결
 import { rect, glow } from '../render/pixel.js';
-import { drawBackdrop, redrawParts } from '../render/backdrops.js';
+import { drawBackdrop, redrawParts, WISH_NOTE } from '../render/backdrops.js';
 import { TREE_NOTES } from '../shared/limits.js';
 
 // 소원 쪽지가 달리는 25개 자리 (x, y = 끈이 가지에 묶이는 점). 종이는 그 아래로 내려옴
-// 위쪽·가운데·양옆 가지에 4줄로 엇갈려 배치: 줄 간격 10~11 ≥ 쪽지 전체 높이(끈 2.5 + 종이 7.25), 같은 줄 간격 ≥ 10 > 종이 폭 4.5 → 25개가 모두 걸려도 겹치지 않음
+// 위쪽·가운데·양옆 가지에 4줄로 엇갈려 배치: 줄 간격 10~11 ≥ 쪽지 전체 높이(붉은 실 고리 1.9 + 종이 7.85), 같은 줄 간격 ≥ 10 > 종이 폭 2.65 → 25개가 모두 걸려도 겹치지 않음
 // (그림의 밤하늘에 걸치지 않도록 픽셀로 확인한 자리)
-export const NOTE_W = 4.5, NOTE_H = 7.25, STRING = 2.5;
+// 쪽지 그림 크기: 전체 높이 9.75(예전 쪽지와 같음) = 붉은 실 고리 1.9 + 종이 7.85, 종이 폭 2.65. LOOP_X = 그림 폭 중 고리 가운데 위치
+export const NOTE_W = 2.65, NOTE_H = 7.85, STRING = 1.9, LOOP_X = 0.526;
 const GRID = [
   [49, [66, 77, 88]],
   [59, [50, 60, 70, 80, 90, 100, 110]],
@@ -35,28 +36,13 @@ export function noteSlots(wishes) {
   return out;
 }
 
-// 크림·연노랑·연분홍·하늘색 종이 [바탕, 접힌 귀퉁이 그늘]
-const PAPERS = [['#fff4da', '#e6d4ad'], ['#fff0a3', '#e3cf6e'], ['#ffd6df', '#e8aab8'], ['#cfe7ff', '#9fc4e8']];
-const INK = '#4a2e22'; // 얇은 짙은 갈색 테두리·끈 매듭
-/** 끈이 가지(x, y)에 묶이고, 그 아래로 접힌 종이가 살짝 내려와 걸린 쪽지 */
-function drawNote(c, x, y, color) {
-  const [paper, fold] = PAPERS[color % PAPERS.length];
-  const L = x - NOTE_W / 2, T = y + STRING, R = L + NOTE_W, B = T + NOTE_H;
-  rect(c, x - 0.5, y - 0.25, 1, 0.75, INK); // 가지에 묶인 매듭
-  rect(c, x - 0.25, y + 0.5, 0.5, STRING - 0.5, '#f3ead2'); // 끈
-  rect(c, L, T, NOTE_W, NOTE_H, INK); // 테두리 (0.5)
-  rect(c, L + 0.5, T + 0.5, NOTE_W - 1, NOTE_H - 1, paper);
-  // 오른쪽 위 귀퉁이를 접은 모양: 귀퉁이 칸(1.5)의 아래 왼쪽 반은 접혀 내려온 그늘 면, 대각선은 접힌 선
-  const sx = R - 2, sy = T + 0.5;
-  for (let j = 0; j < 6; j++) {
-    rect(c, sx, sy + j * 0.25, j * 0.25, 0.25, fold);
-    rect(c, sx + j * 0.25, sy + j * 0.25, 0.25, 0.25, INK);
-    rect(c, sx + (j + 1) * 0.25, sy + j * 0.25, 1.5 - j * 0.25, 0.25, INK); // 접혀 사라진 위쪽 귀퉁이는 테두리색으로 또렷하게
-  }
-  // 글씨 줄 두 줄
-  rect(c, L + 1, T + 2.75, NOTE_W - 2, 0.25, 'rgba(74,46,34,.45)');
-  rect(c, L + 1, T + 4.25, NOTE_W - 2, 0.25, 'rgba(74,46,34,.45)');
-  rect(c, L + 1, T + 5.75, NOTE_W - 2.75, 0.25, 'rgba(74,46,34,.45)');
+/** 붉은 실 고리의 꼭대기가 가지(x, y)에 닿고, 그 아래로 크림색 종이가 내려온 쪽지 (사용자가 고른 그림) */
+function drawNote(c, x, y) {
+  if (!WISH_NOTE.complete || !WISH_NOTE.naturalWidth) return; // 그림을 다 받으면 배경을 다시 그림(backdrops의 ready)
+  const h = STRING + NOTE_H, w = (WISH_NOTE.naturalWidth / WISH_NOTE.naturalHeight) * h;
+  const smooth = c.imageSmoothingEnabled; c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high';
+  c.drawImage(WISH_NOTE, x - w * LOOP_X, y - 0.2, w, h); // 고리 꼭대기가 가지에 살짝 걸치게
+  c.imageSmoothingEnabled = smooth;
 }
 
 export const park = {
@@ -65,7 +51,7 @@ export const park = {
   background(c, ctx) {
     drawBackdrop(c, 'park');
     // 실제 사용자가 쓴 소원이 있을 때만 쪽지를 매담 (아무도 없으면 그림처럼 빈 가지)
-    for (const n of ctx?.treeNotes || []) { const p = NOTE_SLOTS[n.slot]; if (p) drawNote(c, p.x, p.y, n.color); }
+    for (const n of ctx?.treeNotes || []) { const p = NOTE_SLOTS[n.slot]; if (p) drawNote(c, p.x, p.y); }
   },
   animate(c, t) {
     glow(c, 126, 116, 24, '255,214,140', 0.12 + Math.sin(t / 1100) * 0.02); // 랜턴
@@ -92,7 +78,8 @@ export const park = {
       const p = NOTE_SLOTS[n.slot];
       if (!p || !n.wishId) continue;
       const cx = p.x, cy = p.y + STRING + NOTE_H / 2;
-      if (Math.abs(x - cx) > NOTE_W / 2 + 0.5 + pad || y < p.y - 0.5 - pad || y > p.y + STRING + NOTE_H + pad) continue;
+      // 종이가 좁아서 휴대폰(pad>0)은 좌우를 더 넉넉히: 종이 폭 2.65 + 양옆 0.5 + pad×1.6 (pad 2면 폭 약 9.7 — 같은 줄 이웃 쪽지 간격 10보다 좁음)
+      if (Math.abs(x - cx) > NOTE_W / 2 + 0.5 + pad * 1.6 || y < p.y - 0.5 - pad || y > p.y + STRING + NOTE_H + pad) continue;
       const d = Math.hypot(x - cx, (y - cy) * 0.6);
       if (!best || d < best.d) best = { d, id: n.wishId };
     }

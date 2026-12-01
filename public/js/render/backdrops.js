@@ -68,6 +68,10 @@ export async function loadShop(m) {
   return bg;
 }
 
+// 공원 소원 나무 쪽지 그림 (붉은 실 고리 + 크림색 종이). 맨 위 = 고리 꼭대기, 고리 가운데는 그림 폭의 52.6%
+export const WISH_NOTE = new Image(); WISH_NOTE.src = `/img/scenes/wish-note.png?v=${V}`;
+loads.push(WISH_NOTE.decode().catch(() => {}));
+
 /** 세 그림을 모두 불러왔을 때 */
 export const ready = Promise.all(loads);
 export const loaded = (id) => IMGS[id]?.complete && IMGS[id].naturalWidth > 0;
