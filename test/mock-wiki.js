@@ -44,14 +44,17 @@ export function startMockWiki(port = 0) {
       return res.end(JSON.stringify({ query: { pages: [{ title: t, pageimage: im.pageimage, images: (im.images || []).map((title) => ({ title })) }] } }));
     }
     if (p.get('prop') === 'imageinfo') {
-      const t = p.get('titles'); const f = FILES[t];
-      if (!f) return res.end(JSON.stringify({ query: { pages: [{ title: t, missing: true }] } }));
-      const name = t.replace(/^File:/, '');
-      return res.end(JSON.stringify({ query: { pages: [{ title: t, imageinfo: [{
-        thumburl: `https://upload.wikimedia.org/wikipedia/commons/thumb/x/xx/${name}/800px-${name}${name.endsWith('.svg') ? '.png' : ''}`,
-        descriptionurl: `https://commons.wikimedia.org/wiki/${encodeURIComponent(t)}`,
-        extmetadata: { LicenseShortName: { value: f.license }, Artist: { value: f.artist }, ImageDescription: { value: f.desc }, LicenseUrl: { value: 'https://creativecommons.org/licenses/by-sa/4.0' } },
-      }] }] } }));
+      const pages = (p.get('titles') || '').split('|').map((t) => {
+        const f = FILES[t];
+        if (!f) return { title: t, missing: true };
+        const name = t.replace(/^File:/, '');
+        return { title: t, imageinfo: [{
+          thumburl: `https://upload.wikimedia.org/wikipedia/commons/thumb/x/xx/${name}/800px-${name}${name.endsWith('.svg') ? '.png' : ''}`,
+          descriptionurl: `https://commons.wikimedia.org/wiki/${encodeURIComponent(t)}`,
+          extmetadata: { LicenseShortName: { value: f.license }, Artist: { value: f.artist }, ImageDescription: { value: f.desc }, LicenseUrl: { value: 'https://creativecommons.org/licenses/by-sa/4.0' } },
+        }] };
+      });
+      return res.end(JSON.stringify({ query: { pages } }));
     }
     res.end('{}');
   });

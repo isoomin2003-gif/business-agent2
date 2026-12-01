@@ -18,7 +18,8 @@ const WIKI = {
   en: (process.env.WIKI_API_EN || 'https://en.wikipedia.org/w/api.php'),
 };
 const WIKI_PAGE = { ko: 'https://ko.wikipedia.org/wiki/', en: 'https://en.wikipedia.org/wiki/' };
-const UA = 'HaruHanjang/1.0 (personal diary class project; weekly newspaper)';
+// 위키미디어 이용 정책: 요청자 이름에 연락할 수 있는 주소를 넣어야 요청 제한이 덜 걸림 (사이트 주소만, 개인 정보 없음)
+const UA = `HaruHanjang/1.0 (${process.env.PUBLIC_URL || 'https://haru-hanjang.onrender.com'}; weekly newspaper of a personal diary app)`;
 
 const PLAN_PROMPT = `[신문-계획] 너는 개인 주간신문의 편집자야. 아래는 사용자가 한 주 동안 일기 앱에서 AI와 짧게 나눈 대화야.
 다음 두 가지에 답할 수 있는지 판단해:
@@ -42,17 +43,26 @@ const WRITE_PROMPT = `[신문-기사] 너는 개인 주간신문의 기자야. �
 - used: 실제로 참고한 출처 번호 목록.
 - 마지막 답은 JSON 하나만: {"title":"...","summary":"...","body":"...","reason":"...","image":{"source":1,"kind":"photo","caption":"..."},"used":[1,2]}`;
 
-/** 위키백과 검색 → 원문(본문 앞부분) 확인. [{ title, url, text }] */
-async function wikiSearch(lang, query, limit = 2) {
-  const call = async (params) => {
-    const url = `${WIKI[lang]}?${new URLSearchParams({ format: 'json', formatversion: '2', origin: '*', ...params })}`;
+/** 위키백과 API 한 번 (요청 제한 429·503이면 안내된 시간만큼 기다렸다 최대 2번 다시) */
+async function wikiCall(lang, params) {
+  const url = `${WIKI[lang]}?${new URLSearchParams({ format: 'json', formatversion: '2', origin: '*', maxlag: '5', ...params })}`;
+  for (let attempt = 0; ; attempt++) {
     const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 10000);
     try {
       const r = await fetch(url, { headers: { 'User-Agent': UA, 'Api-User-Agent': UA }, signal: ctrl.signal });
+      if ((r.status === 429 || r.status === 503) && attempt < 2) {
+        const wait = Math.min(8000, (Number(r.headers.get('retry-after')) || 2 * (attempt + 1)) * 1000);
+        await r.body?.cancel().catch(() => {}); await new Promise((ok) => setTimeout(ok, wait)); continue;
+      }
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return await r.json();
     } finally { clearTimeout(timer); }
-  };
+  }
+}
+
+/** 위키백과 검색 → 원문(본문 앞부분) 확인. [{ title, url, text }] */
+async function wikiSearch(lang, query, limit = 2) {
+  const call = (params) => wikiCall(lang, params);
   const found = await call({ action: 'query', list: 'search', srsearch: query, srlimit: String(limit), srnamespace: '0' });
   const titles = (found?.query?.search || []).map((s) => s.title).slice(0, limit);
   if (!titles.length) return [];
@@ -66,15 +76,6 @@ async function wikiSearch(lang, query, limit = 2) {
 const FREE_LICENSE = /^(cc0|public domain|pd\b|pd-|cc[- ]by(-sa)?( \d(\.\d)?)?\b|attribution|gfdl|no restrictions)/i;
 const ICONLIKE = /(icon|logo|symbol|flag_of|commons-|wikimedia|wiki_letter|question_book|ambox|edit-clear|padlock|crystal_clear|nuvola|disambig|portal|stub|sound|speaker|loudspeaker|red_pog|location_map|blank_map)/i;
 const stripHtml = (h) => String(h || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
-async function wikiCall(lang, params) {
-  const url = `${WIKI[lang]}?${new URLSearchParams({ format: 'json', formatversion: '2', origin: '*', ...params })}`;
-  const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 10000);
-  try {
-    const r = await fetch(url, { headers: { 'User-Agent': UA, 'Api-User-Agent': UA }, signal: ctrl.signal });
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    return await r.json();
-  } finally { clearTimeout(timer); }
-}
 /** 출처 문서(source)에서 대표 이미지 하나 → { url, page, caption, credit, license, kind } | null */
 export async function pickImage(source, kind, caption) {
   try {
@@ -85,12 +86,14 @@ export async function pickImage(source, kind, caption) {
     const lead = page.pageimage ? `File:${page.pageimage}` : null;
     const diagrams = files.filter((t) => /\.(svg|png)$/i.test(t));
     const order = kind === 'illustration' ? [...diagrams, lead, ...files] : [lead, ...files.filter((t) => !/\.svg$/i.test(t)), ...diagrams];
-    const tried = new Set();
-    for (const f of order) {
-      if (!f || tried.has(f) || tried.size >= 6) continue;
-      tried.add(f);
-      const info = await wikiCall(lang, { action: 'query', titles: f, prop: 'imageinfo', iiprop: 'url|extmetadata', iiurlwidth: '800' });
-      const ii = info?.query?.pages?.[0]?.imageinfo?.[0];
+    const cands = [...new Set(order.filter(Boolean))].slice(0, 8);
+    if (!cands.length) return null;
+    // 후보 파일들의 주소·라이선스를 한 번에 (요청 수를 줄여 요청 제한을 피함)
+    const info = await wikiCall(lang, { action: 'query', titles: cands.join('|'), prop: 'imageinfo', iiprop: 'url|extmetadata', iiurlwidth: '800' });
+    const norm = new Map((info?.query?.normalized || []).map((n) => [n.from, n.to]));
+    const byTitle = new Map((info?.query?.pages || []).map((pg) => [pg.title, pg]));
+    for (const f of cands) {
+      const ii = byTitle.get(norm.get(f) || f)?.imageinfo?.[0];
       const meta = ii?.extmetadata || {};
       const license = stripHtml(meta.LicenseShortName?.value);
       if (!ii?.thumburl || !license || !FREE_LICENSE.test(license) || /fair use|non-free|비자유/i.test(license + stripHtml(meta.UsageTerms?.value))) continue;
