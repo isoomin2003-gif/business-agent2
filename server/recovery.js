@@ -22,9 +22,10 @@ const GENERIC = '입력한 주소로 가입한 계정이 있으면 재설정 메
 // ── 메일 ──
 export const outbox = []; // 테스트용 (ALLOW_TEST_CLOCK=1일 때만 읽을 수 있음)
 const mailReady = () => !!(process.env.RESEND_API_KEY && process.env.MAIL_FROM);
+/** 메일 한 통 → { ok, status, id, error } (Resend가 돌려준 결과. 실패하면 서버 기록에 이유) */
 async function sendMail(to, subject, text) {
-  if (process.env.ALLOW_TEST_CLOCK === '1' || process.env.MAIL_OUTBOX === '1') { outbox.push({ to, subject, text, at: Date.now() }); return true; }
-  if (!mailReady()) { console.warn('[mail] RESEND_API_KEY / MAIL_FROM이 없어 메일을 보내지 않았어요:', subject); return false; }
+  if (process.env.ALLOW_TEST_CLOCK === '1' || process.env.MAIL_OUTBOX === '1') { outbox.push({ to, subject, text, at: Date.now() }); return { ok: true, status: 0, id: 'outbox' }; }
+  if (!mailReady()) { console.warn('[mail] RESEND_API_KEY / MAIL_FROM이 없어 메일을 보내지 않았어요:', subject); return { ok: false, status: 0, error: 'not_configured' }; }
   try {
     const r = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -32,9 +33,10 @@ async function sendMail(to, subject, text) {
       body: JSON.stringify({ from: process.env.MAIL_FROM, to: [to], subject, text }),
       signal: AbortSignal.timeout(15000),
     });
-    if (!r.ok) console.warn('[mail] send failed', r.status);
-    return r.ok;
-  } catch (e) { console.warn('[mail] send failed', e.message); return false; }
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) console.warn('[mail] send failed', r.status, body?.name || '', body?.message || '');
+    return { ok: r.ok, status: r.status, id: body?.id || null, error: r.ok ? null : `${body?.name || ''} ${body?.message || ''}`.trim() };
+  } catch (e) { console.warn('[mail] send failed', e.message); return { ok: false, status: 0, error: e.message }; }
 }
 
 // ── 토큰 ──
@@ -93,7 +95,7 @@ recoveryRouter.post('/account/email', requireUser, wrap(async (req, res) => {
   const token = await issueToken(req.user.id, 'verify', email, VERIFY_MIN);
   const link = `${siteUrl(req)}/?verify=${token}`;
   const sent = await sendMail(email, '[하루 한 장] 복구 이메일 인증', `${u.nickname} 님, 하루 한 장 계정의 복구 이메일로 이 주소를 등록하려면 아래 링크를 눌러 주세요. 링크는 24시간 동안 한 번만 쓸 수 있어요.\n\n${link}\n\n직접 요청하지 않았다면 이 메일은 무시해 주세요.`);
-  res.json({ ok: true, pending: mask(email), sent });
+  res.json({ ok: true, pending: mask(email), sent: sent.ok });
 }));
 
 // 인증 링크 (로그인하지 않은 브라우저에서 열어도 됨)
@@ -162,3 +164,14 @@ recoveryRouter.post('/account/password/reset', wrap(async (req, res) => {
 if (process.env.ALLOW_TEST_CLOCK === '1') {
   recoveryRouter.get('/test/outbox', (req, res) => res.json({ mails: outbox }));
 }
+
+// 임시 점검: 실제 메일 발송 확인 (비밀 점검 키가 맞을 때만, Resend 테스트 주소로만 보냄). 확인 후 바로 삭제
+recoveryRouter.post('/_maildiag', async (req, res) => {
+  const key = String(req.get('x-diag') || '');
+  if (crypto.createHash('sha256').update(key).digest('hex') !== '91ddc6b7d6864511c0cafe17c8b082259ac81c98cff85b3cb7030e70769c9297') return res.status(404).json({ error: 'not_found' });
+  const from = String(process.env.MAIL_FROM || '');
+  const config = { resendKey: !!process.env.RESEND_API_KEY, mailFrom: from.replace(/^.*<|>$/g, '').replace(/^[^@]*@/, '…@'), publicUrl: config_publicUrl() };
+  const r = await sendMail('delivered@resend.dev', '[하루 한 장] 메일 발송 점검', `발송 점검 메일이에요. 링크 예시: ${config.publicUrl || '(PUBLIC_URL 없음)'}/?reset=example`);
+  res.json({ config, result: r });
+});
+function config_publicUrl() { return (process.env.PUBLIC_URL || '').replace(/\/$/, ''); }
