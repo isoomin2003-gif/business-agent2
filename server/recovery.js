@@ -164,15 +164,3 @@ recoveryRouter.post('/account/password/reset', wrap(async (req, res) => {
 if (process.env.ALLOW_TEST_CLOCK === '1') {
   recoveryRouter.get('/test/outbox', (req, res) => res.json({ mails: outbox }));
 }
-
-// 임시 점검: 실제 메일 발송 확인 (비밀 점검 키가 맞을 때만, Resend 테스트 주소로만 보냄). 확인 후 바로 삭제
-recoveryRouter.post('/_maildiag', async (req, res) => {
-  const key = String(req.get('x-diag') || '');
-  if (crypto.createHash('sha256').update(key).digest('hex') !== '91ddc6b7d6864511c0cafe17c8b082259ac81c98cff85b3cb7030e70769c9297') return res.status(404).json({ error: 'not_found' });
-  const from = String(process.env.MAIL_FROM || '');
-  const config = { resendKey: !!process.env.RESEND_API_KEY, mailFrom: from.replace(/^.*<|>$/g, '').replace(/^[^@]*@/, '…@'), publicUrl: config_publicUrl() };
-  const to = req.query.to === 'example' ? 'haru-check@example.com' : 'delivered@resend.dev'; // example.com: 주인이 없는 예약 도메인
-  const r = await sendMail(to, '[하루 한 장] 메일 발송 점검', `발송 점검 메일이에요. 링크 예시: ${config.publicUrl || '(PUBLIC_URL 없음)'}/?reset=example`);
-  res.json({ config, result: r });
-});
-function config_publicUrl() { return (process.env.PUBLIC_URL || '').replace(/\/$/, ''); }
