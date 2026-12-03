@@ -3,7 +3,8 @@
 // - 닉네임만으로 비밀번호를 바꾸는 길은 없음. 인증된 복구 이메일이 없는 계정은 (로그아웃했다면) 복구할 수 없음
 // - 링크의 토큰은 원문을 저장하지 않고 해시만. 인증 링크 24시간, 재설정 링크 30분, 한 번 쓰면 끝(같은 계정의 다른 재설정 링크도 무효)
 // - 메일 요청은 주소마다·IP마다 횟수 제한. 계정이 있는지는 응답으로 알 수 없게 늘 같은 안내
-// - 메일 발송: RESEND_API_KEY + MAIL_FROM이 있으면 Resend(HTTPS API)로. 없으면 보내지 않고 서버 기록에 경고 (테스트에서는 메모리 보관함)
+// - 메일 발송: BREVO_API_KEY가 있으면 Brevo, 없고 RESEND_API_KEY가 있으면 Resend (둘 다 HTTPS API). 보내는 주소는 MAIL_FROM
+//   둘 다 없으면 보내지 않고 서버 기록에 경고 (테스트에서는 메모리 보관함)
 import crypto from 'node:crypto';
 import express from 'express';
 import { getDb, nowIso } from './db.js';
@@ -21,22 +22,38 @@ const GENERIC = '입력한 주소로 가입한 계정이 있으면 재설정 메
 
 // ── 메일 ──
 export const outbox = []; // 테스트용 (ALLOW_TEST_CLOCK=1일 때만 읽을 수 있음)
-const mailReady = () => !!(process.env.RESEND_API_KEY && process.env.MAIL_FROM);
-/** 메일 한 통 → { ok, status, id, error } (Resend가 돌려준 결과. 실패하면 서버 기록에 이유) */
+/** 지금 쓰는 메일 서비스: 'brevo' | 'resend' | null (보내는 주소 MAIL_FROM도 있어야 함) */
+const mailProvider = () => (!process.env.MAIL_FROM ? null : process.env.BREVO_API_KEY ? 'brevo' : process.env.RESEND_API_KEY ? 'resend' : null);
+const mailReady = () => !!mailProvider();
+/** 'Name <a@b.c>' 또는 'a@b.c' → { name, email } */
+function parseFrom(v) {
+  const m = String(v || '').trim().match(/^(.*?)\s*<([^>]+)>$/);
+  return m ? { name: m[1].replace(/^["']|["']$/g, '').trim() || undefined, email: m[2].trim() } : { email: String(v || '').trim() };
+}
+async function postJson(url, headers, payload) {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...headers }, body: JSON.stringify(payload), signal: AbortSignal.timeout(15000) });
+  return { r, body: await r.json().catch(() => ({})) };
+}
+/** 메일 한 통 → { ok, status, id, error, provider } (메일 서비스가 돌려준 결과. 실패하면 서버 기록에 이유) */
 async function sendMail(to, subject, text) {
   if (process.env.ALLOW_TEST_CLOCK === '1' || process.env.MAIL_OUTBOX === '1') { outbox.push({ to, subject, text, at: Date.now() }); return { ok: true, status: 0, id: 'outbox' }; }
-  if (!mailReady()) { console.warn('[mail] RESEND_API_KEY / MAIL_FROM이 없어 메일을 보내지 않았어요:', subject); return { ok: false, status: 0, error: 'not_configured' }; }
+  const provider = mailProvider();
+  if (!provider) { console.warn('[mail] BREVO_API_KEY(또는 RESEND_API_KEY)와 MAIL_FROM이 없어 메일을 보내지 않았어요:', subject); return { ok: false, status: 0, error: 'not_configured' }; }
   try {
-    const r = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: process.env.MAIL_FROM, to: [to], subject, text }),
-      signal: AbortSignal.timeout(15000),
-    });
-    const body = await r.json().catch(() => ({}));
-    if (!r.ok) console.warn('[mail] send failed', r.status, body?.name || '', body?.message || '');
-    return { ok: r.ok, status: r.status, id: body?.id || null, error: r.ok ? null : `${body?.name || ''} ${body?.message || ''}`.trim() };
-  } catch (e) { console.warn('[mail] send failed', e.message); return { ok: false, status: 0, error: e.message }; }
+    let out;
+    if (provider === 'brevo') {
+      // Brevo 거래용 메일 API: 보내는 주소는 Brevo에서 인증한 발신자(도메인 없이 Gmail 같은 주소 하나도 가능)
+      const { r, body } = await postJson(process.env.BREVO_API_URL || 'https://api.brevo.com/v3/smtp/email', { 'api-key': process.env.BREVO_API_KEY },
+        { sender: parseFrom(process.env.MAIL_FROM), to: [{ email: to }], subject, textContent: text });
+      out = { ok: r.ok, status: r.status, id: body?.messageId || null, error: r.ok ? null : `${body?.code || ''} ${body?.message || ''}`.trim() };
+    } else {
+      const { r, body } = await postJson('https://api.resend.com/emails', { Authorization: `Bearer ${process.env.RESEND_API_KEY}` },
+        { from: process.env.MAIL_FROM, to: [to], subject, text });
+      out = { ok: r.ok, status: r.status, id: body?.id || null, error: r.ok ? null : `${body?.name || ''} ${body?.message || ''}`.trim() };
+    }
+    if (!out.ok) console.warn(`[mail] ${provider} send failed`, out.status, out.error);
+    return { ...out, provider };
+  } catch (e) { console.warn(`[mail] ${provider} send failed`, e.message); return { ok: false, status: 0, error: e.message, provider }; }
 }
 
 // ── 토큰 ──

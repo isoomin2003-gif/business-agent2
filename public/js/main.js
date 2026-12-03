@@ -111,7 +111,7 @@ function openCreateAccount() {
       m.close();
       nickMsg('정식 계정이 되었어요. 지금까지의 기록은 그대로예요.');
       if (email) { // 방금 정한 비밀번호로 확인해 복구 이메일 인증 메일 보내기
-        try { const r = await api('/api/account/email', { method: 'POST', body: { email, password } }); toast(`${r.pending}로 인증 메일을 보냈어요. 메일의 링크를 누르면 복구 이메일로 등록돼요.`, 6000); } catch (err) { toast(`복구 이메일: ${err.message}`, 6000); }
+        try { const r = await api('/api/account/email', { method: 'POST', body: { email, password } }); toast(r.sent === false ? '복구 이메일 인증 메일을 보내지 못했어요. 홈의 ‘복구 이메일’에서 다시 시도해 주세요.' : `${r.pending}로 인증 메일을 보냈어요. 메일의 링크를 누르면 복구 이메일로 등록돼요. (스팸함도 확인)`, 6000); } catch (err) { toast(`복구 이메일: ${err.message}`, 6000); }
       }
       showAvatarMaker({ first: true }); // 처음 방에 들어가기 전에 내 아바타 만들기
     } catch (err) {

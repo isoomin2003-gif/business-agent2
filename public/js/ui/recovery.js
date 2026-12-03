@@ -98,7 +98,8 @@ export async function openRecoveryEmail() {
     const b = m.$('[data-submit]'); b.disabled = true; s.textContent = ''; s.className = 'status';
     try {
       const r = await api('/api/account/email', { method: 'POST', body: { email: f.email.value.trim(), password: f.password.value } });
-      s.textContent = `${r.pending}로 인증 메일을 보냈어요. 메일의 링크(24시간 동안 유효)를 누르면 등록돼요.`; s.className = 'status ok';
+      if (r.sent === false) { s.textContent = '인증 메일을 보내지 못했어요. 잠시 후 다시 시도해 주세요.'; s.className = 'status err'; }
+      else { s.textContent = `${r.pending}로 인증 메일을 보냈어요. 메일의 링크(24시간 동안 유효)를 누르면 등록돼요. 메일이 안 보이면 스팸함도 확인해 주세요.`; s.className = 'status ok'; }
       f.password.value = '';
       setTimeout(() => { b.disabled = false; }, 60000);
     } catch (err) { s.textContent = err.message; s.className = 'status err'; b.disabled = false; }

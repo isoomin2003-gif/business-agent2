@@ -505,8 +505,9 @@ npm start
 | `ALLOW_TEST_CLOCK` | `1`이면 테스트용 시계 조작 API를 켬. **배포에서는 넣지 말 것** | 테스트 전용 |
 | `ADMIN_KEY` | 발표 시연 도구(`/demo`) 비밀 키. 비우면 시연 기능 꺼짐 | 플랫폼의 **비밀** 값 |
 | `STAR_MIN_SEC`, `STAR_MAX_SEC` | 별똥별 자동 발생 간격(초, 장소별 무작위) | `.env` / 플랫폼 |
-| `RESEND_API_KEY` | 복구 이메일 인증·비밀번호 재설정 메일을 보낼 [Resend](https://resend.com) API 키. 없으면 메일을 보내지 않음(서버 기록에 경고) | 플랫폼의 **비밀** 값 |
-| `MAIL_FROM` | 보내는 사람 주소 (예: `하루 한 장 <no-reply@내도메인>`). Resend에서 인증한 도메인이어야 함 | 플랫폼 |
+| `BREVO_API_KEY` | 복구 이메일 인증·비밀번호 재설정 메일을 보낼 [Brevo](https://www.brevo.com) API 키(SMTP & API → API Keys). **도메인 없이** Brevo에서 인증한 발신자 주소 하나로 보낼 수 있음. 있으면 Brevo를 먼저 씀 | 플랫폼의 **비밀** 값 |
+| `RESEND_API_KEY` | (예비) Resend API 키. `BREVO_API_KEY`가 없을 때만 씀. `resend.dev` 발신 주소로는 Resend 가입 주소에만 보내짐 | 플랫폼의 **비밀** 값 |
+| `MAIL_FROM` | 보내는 사람 (예: `하루 한 장 <me@gmail.com>`). Brevo의 **Senders**에서 인증한 주소여야 함. 둘 다 없으면 메일을 보내지 않음(서버 기록에 경고) | 플랫폼 |
 
 `.env` 파일, API 키, 시연 키, DB·업로드 영상(`data/`)은 `.gitignore` 로 커밋되지 않습니다.
 
