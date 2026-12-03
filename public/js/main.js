@@ -1,4 +1,4 @@
-import { api, store, koDate } from './api.js';
+import { api, store, koDate, esc } from './api.js';
 import * as net from './net.js';
 import { Stage, drawAvatarScaled } from './stage.js';
 import { SCALE, ready as backdropsReady, loadShop } from './render/backdrops.js';
@@ -55,7 +55,7 @@ let pendingNick = null; // 아직 계정이 없는 첫 방문자의 닉네임(�
 
 function showNick(name) {
   $('#nick-text').textContent = name;
-  $('#nick-view').hidden = false; $('#nick-form').hidden = true;
+  $('#nick-text').title = name;
 }
 function nickMsg(text, err = false) {
   const el = $('#nick-msg'); el.hidden = !text; el.textContent = text || ''; el.classList.toggle('err', err);
@@ -65,18 +65,60 @@ function nickMsg(text, err = false) {
 window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
 
 // ───────────── 전체 접속자 수 (홈·방·옥상·공원 공통 상단) ─────────────
-function paintOnline(n) { document.querySelectorAll('[data-online]').forEach((el) => { el.innerHTML = `<span class="ol-label">현재 접속: </span>${Number(n)}명`; el.title = `현재 접속: ${Number(n)}명`; }); }
+function paintOnline(n) { document.querySelectorAll('[data-online]').forEach((el) => { el.innerHTML = `<span class="ol-label">현재 접속 </span>${Number(n)}명`; el.title = `현재 접속 ${Number(n)}명`; }); }
 
 // ───────────── 계정 (게스트 → 정식 계정, 로그인, 로그아웃) ─────────────
+/** 홈 아래 링크: 계정(게스트 포함)이 있으면 '친구 · 계정 설정', 처음 온 사람은 '로그인 · 계정 만들기'(기존 창으로) */
 function paintAccount() {
+  $('#friends-btn').hidden = !user;
+  $('#account-btn').hidden = !user;
+  $('#login-link').hidden = !!user;
+  $('#signup-link').hidden = !!user;
+}
+
+/** 계정 설정: 계정 상태 + 로그아웃 · 복구 이메일 · 계정 만들기 · 다른 계정으로 로그인 */
+function openAccountSettings() {
   const reg = !!user?.registered;
-  $('#acct-badge').hidden = !reg;
-  $('#acct-create').hidden = reg;
-  $('#acct-login').hidden = reg;
-  $('#acct-logout').hidden = !reg;
-  $('#friends-btn').hidden = !user; // 친구: 계정(게스트 포함)이 있을 때
-  $('#recovery-btn').hidden = !reg; // 복구 이메일: 정식 계정만
-  $('#landing-fine').hidden = reg;
+  const m = openModal({
+    title: '계정 설정', label: '계정 설정', cls: 'settings-modal',
+    html: `<p class="set-status">${reg ? `<span class="acct-badge">✔ 정식 계정</span> · ${esc(user.nickname)}<br><span class="muted">다른 브라우저나 기기에서도 닉네임과 비밀번호로 내 방에 들어올 수 있어요.</span>`
+      : user ? `<b>임시 게스트</b> · ${esc(user.nickname)}<br><span class="muted">설치나 회원가입 없이 쓰는 중이에요. 다른 브라우저에서도 내 방에 들어오려면 <b>내 계정 만들기</b>로 비밀번호를 정해 두세요. 지금까지의 기록은 그대로 이어져요.</span>`
+        : '<span class="muted">아직 계정이 없어요. 바로 시작하면 임시 닉네임으로 체험할 수 있어요.</span>'}</p>
+      <div class="set-list">${reg
+        ? '<button class="btn" data-recovery>복구 이메일</button><button class="btn" data-logout>로그아웃</button>'
+        : '<button class="btn btn-primary" data-create>내 계정 만들기</button><button class="btn" data-login>로그인</button>'}</div>`,
+  });
+  m.$('[data-create]')?.addEventListener('click', () => { m.close(); openCreateAccount(); });
+  m.$('[data-login]')?.addEventListener('click', () => { m.close(); openLogin(); });
+  m.$('[data-recovery]')?.addEventListener('click', () => { m.close(); openRecoveryEmail(); });
+  m.$('[data-logout]')?.addEventListener('click', (e) => { e.currentTarget.disabled = true; logout(); });
+  return m;
+}
+
+/** 프로필 편집: 닉네임 변경 + 아바타 꾸미기 */
+function openProfileEdit() {
+  const m = openModal({
+    title: '프로필 편집', label: '프로필 편집', cls: 'profile-edit-modal',
+    html: `<div class="pe-av"><canvas data-av width="20" height="36" aria-hidden="true"></canvas><button class="btn" data-avatar>🎨 아바타 꾸미기</button></div>
+      <form class="acct-form" autocomplete="off">
+        <label>닉네임 (최대 12자)<input name="nickname" maxlength="24" required></label>
+        <p class="status" data-status aria-live="polite"></p>
+        <button class="btn btn-primary" data-submit>닉네임 저장</button>
+      </form>`,
+  });
+  paintMini(m.$('[data-av]'), user?.avatar || null);
+  const f = m.$('form'), st = m.$('[data-status]');
+  f.nickname.value = user?.nickname || pendingNick || '';
+  m.$('[data-avatar]').addEventListener('click', () => { m.close(); showAvatarMaker(); });
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const b = m.$('[data-submit]'); b.disabled = true; st.className = 'status';
+    const r = await saveNickname(f.nickname.value);
+    st.textContent = r.message; st.className = `status ${r.ok ? 'ok' : 'err'}`;
+    b.disabled = false;
+  });
+  f.nickname.focus(); f.nickname.select();
+  return m;
 }
 
 function accountForm(fields, submitLabel) {
@@ -149,7 +191,6 @@ function openLogin({ nickname = '', notice = '' } = {}) {
 }
 
 async function logout() {
-  $('#acct-logout').disabled = true;
   try { await api('/api/account/logout', { method: 'POST' }); } catch { /* 이미 끝난 세션 */ }
   store.clearPrefix('draft:'); // 이 브라우저에 임시 저장된 다이어리 문장
   location.replace('/');
@@ -171,6 +212,7 @@ function showAvatarMaker({ first = false } = {}) {
       const r = await api('/api/me/avatar', { method: 'PUT', body: avatar });
       user = { ...user, avatar: r.user.avatar };
       paintMini($('#av-mini'), user.avatar);
+      drawLanding();
       done();
       enterGame(); // 저장하고 내 방으로
     },
@@ -192,24 +234,16 @@ async function boot() {
   net.on('friend:request', ({ nickname }) => toast(`${nickname} 님이 친구 신청을 보냈어요 · 홈의 ‘친구’에서 확인해요`, 5000));
   net.on('friend:accepted', ({ nickname }) => toast(`${nickname} 님이 친구 신청을 수락했어요`, 4500));
   $('#friends-btn').addEventListener('click', openFriends);
-  $('#recovery-btn').addEventListener('click', () => openRecoveryEmail());
+  $('#account-btn').addEventListener('click', openAccountSettings);
+  $('#login-link').addEventListener('click', () => openLogin());
+  $('#signup-link').addEventListener('click', openCreateAccount);
+  $('#profile-edit').addEventListener('click', openProfileEdit);
   handleUrlLinks();
   net.onConnect(() => { if (gameReady) onReconnect(); });
   net.connect();
-  $('#acct-create').addEventListener('click', openCreateAccount);
-  $('#acct-login').addEventListener('click', openLogin);
-  $('#acct-logout').addEventListener('click', logout);
-  $('#avatar-btn').addEventListener('click', () => showAvatarMaker());
   paintMini($('#av-mini'), null);
   // 느린 연결에서도 바로 누를 수 있도록 이전 세션 확인보다 먼저 연결
   $('#start-btn').addEventListener('click', start);
-  $('#nick-edit').addEventListener('click', () => {
-    $('#nick-input').value = user?.nickname || pendingNick || '';
-    $('#nick-view').hidden = true; $('#nick-form').hidden = false; nickMsg('');
-    $('#nick-input').focus(); $('#nick-input').select();
-  });
-  $('#nick-cancel').addEventListener('click', () => { showNick(user?.nickname || pendingNick); nickMsg(''); });
-  $('#nick-form').addEventListener('submit', saveNick);
   try {
     const { user: u } = await api('/api/me');
     if (u) {
@@ -227,25 +261,24 @@ async function boot() {
   } catch { /* 첫 방문 */ }
   paintAccount();
   try { pendingNick = (await api('/api/nickname/suggest')).nickname; } catch { pendingNick = null; }
-  showNick(pendingNick || '(바로 시작하기를 누르면 정해져요)');
+  showNick(pendingNick || '새 손님');
 }
 
-async function saveNick(e) {
-  e.preventDefault();
-  const name = $('#nick-input').value.replace(/\s+/g, ' ').trim();
-  if (!name) return nickMsg('닉네임을 입력해 주세요.', true);
-  if ([...new Intl.Segmenter('ko', { granularity: 'grapheme' }).segment(name)].length > 12) return nickMsg('닉네임은 12자까지 쓸 수 있어요.', true);
-  $('#nick-save').disabled = true;
+/** 닉네임 저장 → { ok, message } (계정이 있으면 그 계정의 이름만 바꿈: 일기·영상·친구는 그대로) */
+async function saveNickname(raw) {
+  const name = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (!name) return { ok: false, message: '닉네임을 입력해 주세요.' };
+  if ([...new Intl.Segmenter('ko', { granularity: 'grapheme' }).segment(name)].length > 12) return { ok: false, message: '닉네임은 12자까지 쓸 수 있어요.' };
   try {
     if (user) {
-      // 이미 게스트 계정이 있으면 그 계정의 이름만 바꿈 (일기·영상은 그대로)
       const r = await api('/api/me', { method: 'PATCH', body: { nickname: name } });
       user = { ...user, nickname: r.user.nickname };
-      showNick(user.nickname); nickMsg('닉네임을 바꿨어요.');
-    } else {
-      pendingNick = name; showNick(name); nickMsg('입장할 때 이 닉네임을 써요.');
+      showNick(user.nickname);
+      return { ok: true, message: '닉네임을 바꿨어요.' };
     }
-  } catch (err) { nickMsg(err.message, true); } finally { $('#nick-save').disabled = false; }
+    pendingNick = name; showNick(name);
+    return { ok: true, message: '입장할 때 이 닉네임을 써요.' };
+  } catch (err) { return { ok: false, message: err.message }; }
 }
 
 async function start() {
