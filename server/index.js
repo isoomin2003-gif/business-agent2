@@ -13,9 +13,10 @@ import { chatRouter } from './chat.js';
 import { shopRouter } from './shop.js';
 import { friendsRouter } from './friends.js';
 import { recoveryRouter } from './recovery.js';
+import { skyRouter, startSkyPrefetch } from './sky.js';
 import { newsRouter, startNewsScheduler, catchUp } from './news.js';
 import { setNow, resetClock, now as clockNow } from './kst.js';
-import { setupRealtime, counts, onlineCount, fireStar, getRadio, renameLive, setAvatarLive, dropSessionSockets } from './realtime.js';
+import { endWhispersOf, setupRealtime, counts, onlineCount, fireStar, getRadio, renameLive, setAvatarLive, dropSessionSockets } from './realtime.js';
 import { TRACKS } from './tracks.js';
 import { loadLibrary, addedTracks, getTrack } from './library.js';
 import { compose, precheck, mySongs, getSong, songStorageKey } from './compose.js';
@@ -124,6 +125,8 @@ app.post('/api/account/login', express.json(), wrap(async (req, res) => {
 
 app.post('/api/account/logout', wrap(async (req, res) => {
   const token = req.cookies[COOKIE];
+  const who = await userFromToken(token);
+  if (who) endWhispersOf(who.id, 'logout'); // 로그아웃하면 양쪽 귓속말 창을 바로 닫음
   await endSession(token);
   if (token) dropSessionSockets(token);
   clearSessionCookie(res);
@@ -191,6 +194,7 @@ app.use('/api', newsRouter);
 app.use('/api', shopRouter);
 app.use('/api', friendsRouter);
 app.use('/api', recoveryRouter);
+app.use('/api', skyRouter);
 // ── 발표 시연용 (ADMIN_KEY 필요) ──
 app.post('/api/admin/star', requireAdmin, express.json(), (req, res) => {
   const place = req.body?.place;
@@ -230,6 +234,7 @@ app.use((err, req, res, next) => {
 
 const server = http.createServer(app);
 setupRealtime(server);
+startSkyPrefetch(); // 서울 출몰시각 (오늘·내일)
 startNewsScheduler(); // 매주 일요일 18:00(KST) 발행분을 미리 만들고, 잠들었다 깨어나면 밀린 호를 복구
 server.listen(config.port, () => {
   console.log(`하루 한 장 서버: http://localhost:${config.port}`);

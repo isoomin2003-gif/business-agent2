@@ -11,7 +11,7 @@ const P = (id, name, use) => ({ id, name, kind: 'pet', use, month: null, price: 
 export const ITEMS = [
   // 상시
   W('cap', '남색 볼캡', 'hat', '아바타 모자'), W('ribbon-pin', '연보라 리본핀', 'pin', '아바타 머리핀'), W('round-glasses', '동그란 안경', 'glasses', '아바타 안경'),
-  R('vine-pot', '덩굴 화분', 'desk', '방 소품 · 책장 위·창턱'), R('amber-lamp', '호박빛 탁상등', 'desk', '방 소품 · 책장 위·창턱'), R('cream-clock', '크림색 탁상시계', 'desk', '방 소품 · 책장 위·창턱'),
+  R('vine-pot', '덩굴 화분', 'desk', '방 소품 · 책장 위·창턱'), R('amber-lamp', '호박빛 탁상등', 'desk', '방 소품 · 책장 위·창턱'), R('cream-clock', '크림색 탁상시계', 'desk', '책장 위에 놓으면 지금 시간을 알려주는 작은 탁상시계예요.'),
   P('cow', '얼룩 송아지', '반려동물 · 데리고 다니기'), P('calico-cat', '삼색 고양이', '반려동물 · 데리고 다니기'), P('cheese-cat', '치즈 고양이', '반려동물 · 파란 목걸이를 한 치즈 고양이'),
   // 월 한정 (방 소품 1 + 착용품 2)
   R('m01-lucky-bag', '새해 복주머니 벽걸이', 'wall', '방 소품 · 벽', 1), W('m01-earmuffs', '겨울 귀마개', 'earmuffs', '아바타 귀마개', 1), W('m01-cream-scarf', '크림색 목도리', 'scarf', '아바타 목도리', 1),

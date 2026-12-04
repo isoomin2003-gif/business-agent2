@@ -1,23 +1,25 @@
-// 공원: 확정 배경 그림(소원 나무인 초록 나무, 달빛 호수, 랜턴, 5인용 긴 벤치, 집 모양 표지판) 위에 기능을 연결
+// 공원: 확정 배경 그림(풍성한 초록 소원나무, 달빛 호수, 벤치 왼쪽의 낮은 목재 조명, 5인용 긴 벤치, 집 모양 표지판) 위에 기능을 연결
 import { rect, glow } from '../render/pixel.js';
 import { drawBackdrop, redrawParts, WISH_NOTE } from '../render/backdrops.js';
 import { TREE_NOTES } from '../shared/limits.js';
+import { nightness } from '../render/sky.js';
 
 // 소원 쪽지가 달리는 25개 자리 (x, y = 끈이 가지에 묶이는 점). 종이는 그 아래로 내려옴
 // 위쪽·가운데·양옆 가지에 4줄로 엇갈려 배치: 줄 간격 10~11 ≥ 쪽지 전체 높이(붉은 실 고리 1.9 + 종이 7.85), 같은 줄 간격 ≥ 10 > 종이 폭 2.65 → 25개가 모두 걸려도 겹치지 않음
 // (그림의 밤하늘에 걸치지 않도록 픽셀로 확인한 자리)
 // 쪽지 그림 크기: 전체 높이 9.75(예전 쪽지와 같음) = 붉은 실 고리 1.9 + 종이 7.85, 종이 폭 2.65. LOOP_X = 그림 폭 중 고리 가운데 위치
 export const NOTE_W = 2.65, NOTE_H = 7.85, STRING = 1.9, LOOP_X = 0.526;
+// 새 공원 그림의 풍성한 나무: 아래쪽 잎·가지에 4줄 (실 매듭과 종이 뒤가 짙은 잎인 자리만 그림에서 골라 둠)
 const GRID = [
-  [49, [66, 77, 88]],
-  [59, [50, 60, 70, 80, 90, 100, 110]],
-  [70, [42, 52, 63, 80, 98, 109, 119]],
-  [81, [36, 46, 57, 68, 92, 104, 115, 125]],
+  [67, [57, 67, 77, 87, 97]],
+  [77, [42, 52, 62, 72, 82, 96, 109]],
+  [87, [33, 43, 53, 63, 73, 83, 94, 104, 114]],
+  [97, [43, 95, 105, 115]],
 ].flatMap(([y, xs]) => xs.map((x) => ({ x, y })));
 // 걸리는 순서: 나무 가운데부터 시작해 이미 걸린 쪽지들과 가장 먼 자리를 차례로 → 쪽지가 몇 개뿐이어도 꼭대기에 몰리지 않고 나무 전체에 흩어짐
 export const NOTE_SLOTS = (() => {
   const left = GRID.slice(), out = [];
-  let next = left.reduce((a, b) => (Math.hypot(b.x - 80, b.y - 70) < Math.hypot(a.x - 80, a.y - 70) ? b : a));
+  let next = left.reduce((a, b) => (Math.hypot(b.x - 78, b.y - 82) < Math.hypot(a.x - 78, a.y - 82) ? b : a));
   while (next) {
     out.push(next); left.splice(left.indexOf(next), 1);
     next = left.reduce((best, c) => { const d = Math.min(...out.map((o) => Math.hypot(c.x - o.x, (c.y - o.y) * 1.3))); return !best || d > best.d ? { c, d } : best; }, null)?.c;
@@ -54,19 +56,18 @@ export const park = {
     for (const n of ctx?.treeNotes || []) { const p = NOTE_SLOTS[n.slot]; if (p) drawNote(c, p.x, p.y); }
   },
   animate(c, t) {
-    glow(c, 126, 116, 24, '255,214,140', 0.12 + Math.sin(t / 1100) * 0.02); // 랜턴
+    const n = nightness(t); // 낮에는 조명·반딧불이 약해짐
+    glow(c, 125.5, 133, 14, '255,214,140', (0.16 + Math.sin(t / 1100) * 0.03) * n); // 벤치 왼쪽 낮은 목재 조명
     // 반딧불: 호수와 잔디 위를 천천히 떠다님
     for (let i = 0; i < 10; i++) {
       const x = (i * 37 + Math.sin(t / 1500 + i) * 20 + 320) % 320;
       const y = 112 + ((i * 23) % 50) + Math.sin(t / 900 + i * 2) * 6;
-      const a = (Math.sin(t / 400 + i * 1.7) + 1) / 2;
+      const a = ((Math.sin(t / 400 + i * 1.7) + 1) / 2) * (n < 0.5 ? 0 : (n - 0.5) * 2);
       c.globalAlpha = a; rect(c, x, y, 1, 1, '#e8ff8a'); glow(c, x, y, 4, '232,255,138', 0.4 * a); c.globalAlpha = 1;
     }
   },
-  // 가로등 뒤로 지나가는 아바타 앞에 가로등을 다시 그림
+  // 목재 조명은 아바타보다 앞에 다시 그리지 않음 (겹치면 아바타가 앞에 보임)
   props: [
-    // 랜턴 뒤로 지나가는 아바타 앞에 랜턴을 다시 그림
-    { y: 148.5, draw(c) { redrawParts(c, 'park', [[118.5, 107, 16, 18], [124.5, 124, 4.5, 25]]); } },
     // 벤치 뒤 잔디를 걷는 아바타 앞으로 벤치(등받이·좌판·다리)를 다시 그림. 벤치에 앉은 사람(y 123)은 벤치 위에 그려짐
     { y: 121.5, draw(c) { redrawParts(c, 'park', [[145.5, 111.5, 105, 10.5], [142.5, 122, 112, 5.5], [145.5, 127, 8, 11], [244.5, 127, 8, 11]]); } },
   ],
@@ -90,8 +91,8 @@ export const park = {
     return y >= 150 && y <= 166 ? 'path' : 'grass'; // 앞쪽 산책로 띠 (y 150~166)
   },
   hotspots: [
-    { id: 'tree', x: 24, y: 42, w: 114, h: 62, label: '소원 나무' }, // 잎이 무성한 가지
-    { id: 'tree', x: 52, y: 98, w: 44, h: 46, label: '소원 나무' }, // 줄기
+    { id: 'tree', x: 30, y: 52, w: 98, h: 56, label: '소원 나무' }, // 풍성한 잎과 아래쪽 가지
+    { id: 'tree', x: 55, y: 100, w: 40, h: 42, label: '소원 나무' }, // 줄기·뿌리
     { id: 'exit', x: 292, y: 112, w: 26, h: 36, label: '내 방으로' }, // 집 모양 표지판
   ],
 };

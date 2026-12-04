@@ -2,9 +2,9 @@
 import { api, koDate, esc } from '../api.js';
 import { openModal, toast } from './modal.js';
 
-export function openBook({ title, entries, index = 0, example = false, onDeleted }) {
+export function openBook({ title, entries, index = 0, example = false, onDeleted, onClose }) {
   let i = Math.max(0, Math.min(index, entries.length - 1));
-  const m = openModal({ title, wide: true, label: '책 읽기', html: `<div id="b-page"></div>
+  const m = openModal({ title, wide: true, label: '책 읽기', onClose, html: `<div id="b-page"></div>
     <div class="book-nav"><button class="btn btn-small" id="b-prev">◀ 이전 페이지</button><span id="b-num" class="muted"></span><button class="btn btn-small" id="b-next">다음 페이지 ▶</button></div>` });
   const render = () => {
     const e = entries[i];

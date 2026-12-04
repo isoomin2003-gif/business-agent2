@@ -8,6 +8,8 @@ import { getTrack, addedIds, registerTrack, licenseLabel } from './library.js';
 import { isAdminKey } from './auth.js';
 import { config } from './config.js';
 import { getSong, songTrack } from './compose.js';
+import { initWhisper, attachWhisper, whisperPlaceChanged, endWhispersOf } from './whisper.js';
+export { endWhispersOf };
 
 export const CHAT_MAX = 50;
 const segmenter = new Intl.Segmenter('ko', { granularity: 'grapheme' });
@@ -62,7 +64,11 @@ function presenceRemove(key, sid, { now = false } = {}) {
   e.sockets.delete(sid);
   if (e.sockets.size) return;
   clearTimeout(e.timer);
-  const drop = () => { if (presence.get(key) === e && !e.sockets.size) { presence.delete(key); broadcastOnline(); } };
+  const drop = () => {
+    if (presence.get(key) !== e || e.sockets.size) return;
+    presence.delete(key); broadcastOnline();
+    if (key.startsWith('u:')) endWhispersOf(key.slice(2), 'offline'); // 완전히 접속을 끝냄 → 귓속말도 닫음
+  };
   if (now) drop(); else e.timer = setTimeout(drop, PRESENCE_GRACE_MS);
 }
 
@@ -102,6 +108,7 @@ function leavePlace(socket) {
   socket.data.place = 'room';
   io.to(placeId).emit('player:leave', { sid: socket.id });
   broadcastCounts();
+  if (socket.data.user) whisperPlaceChanged(socket.data.user.id); // 친구가 아닌 귓속말은 장소를 떠나면 끝
 }
 
 /**
@@ -207,6 +214,10 @@ export function setupRealtime(server) {
     io.to('rooftop').emit('radio', { ...snap, kind });
   });
   radio.begin();
+  initWhisper({
+    emitTo: (userId, ev, data) => { for (const [, s] of io.of('/').sockets) if (s.data.user?.id === userId) s.emit(ev, data); },
+    placesOf, together, isOnline, graphemeLength,
+  });
   STAR_PLACES.forEach(scheduleStar);
 
   // 세션이 없는 첫 방문자도 연결은 받아 접속자 수에 넣음 (장소 입장·대화 등은 세션이 있어야 함)
@@ -234,6 +245,7 @@ export function setupRealtime(server) {
     socket.on('disconnect', () => presenceRemove(socket.data.presenceKey, socket.id));
     socket.emit('session', { user: user ? { id: user.id, nickname: user.nickname, registered: user.registered } : null });
     if (!user) return; // 아래 기능은 세션이 있어야 함
+    attachWhisper(socket, user);
     let lastChat = 0;
 
     socket.on('join', (data, cb) => {
@@ -248,6 +260,7 @@ export function setupRealtime(server) {
       socket.data.place = placeId;
       socket.to(placeId).emit('player:join', serialize(p));
       broadcastCounts();
+      whisperPlaceChanged(user.id); // 공원에 들어가면 귓속말 종료
       cb?.({
         ok: true, you: socket.id, serverNow: Date.now(),
         players: [...places[placeId].players.values()].map(serialize),

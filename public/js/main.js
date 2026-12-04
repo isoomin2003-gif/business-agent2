@@ -3,7 +3,9 @@ import * as net from './net.js';
 import { Stage, drawAvatarScaled } from './stage.js';
 import { SCALE, ready as backdropsReady, loadShop } from './render/backdrops.js';
 import { PLACES, CHAT_PLACES, routeTo, pathDuration } from './shared/places.js';
-import { room } from './scenes/room.js';
+import { room, setRoomPlaced } from './scenes/room.js';
+import { kstTimeLabel, clockRects } from './render/roomitems.js';
+import { applySky, applyGrade, setSkyData, setSkyClockOverride } from './render/sky.js';
 import { rooftop } from './scenes/rooftop.js';
 import { park, noteSlots } from './scenes/park.js';
 import { shop } from './scenes/shop.js';
@@ -18,6 +20,7 @@ import { openPlaces, openRadio, openTree, openStarWish, openWish, openMyWishes }
 import { openManual } from './ui/manual.js';
 import { shopState, loadShopState, setShopState, onShopState, openDisplay, openCounter, openBought, openGifted, openBag } from './ui/shop.js';
 import { openProfile, openFriends } from './ui/friends.js';
+import { initWhisper, requestWhisper } from './ui/whisper.js';
 import { openForgot, openReset, openRecoveryEmail, handleVerifyLink } from './ui/recovery.js';
 import { iconSvg } from './render/icons.js';
 import { radio } from './audio/radio.js';
@@ -44,11 +47,14 @@ function drawLanding() {
   const c = cv.getContext('2d');
   c.setTransform(SCALE, 0, 0, SCALE, 0, 0); c.imageSmoothingEnabled = false;
   room.background(c, { bookMonths: user ? bookMonths : [], placed: user ? shopState.state?.placed || [] : [], newsAllRead: !!user && newsUnread === 0, redraw: drawLanding });
-  room.animate(c, 0);
+  applySky(c, 'room', net.now()); // 첫 화면 방 그림도 지금 하늘
+  room.animate(c, net.now(), { placed: user ? shopState.state?.placed || [] : [] }); // 탁상시계 바늘도 지금 시각으로
   drawAvatarScaled(c, PLACES.room.seats.chair.x, PLACES.room.seats.chair.y + 2, user?.avatar, { pose: 'sit', back: true });
   room.props[0].draw(c);
+  applyGrade(c, 'room', net.now());
 }
 backdropsReady.then(() => { if (!$('#landing').hidden) drawLanding(); }); // 배경 그림을 다 받으면 첫 화면 그림도 다시
+setInterval(() => { if (!$('#landing').hidden) drawLanding(); }, 30000); // 첫 화면 방 그림의 탁상시계·하늘도 시간에 맞춰
 
 // ───────────── 첫 화면 (닉네임 확인·변경) ─────────────
 let pendingNick = null; // 아직 계정이 없는 첫 방문자의 닉네임(바로 시작하기를 누를 때 계정 생성)
@@ -221,7 +227,23 @@ function showAvatarMaker({ first = false } = {}) {
   window.scrollTo(0, 0);
 }
 
+// 서울의 일출·일몰 (서버가 날짜별로 정함). 한국 시간 날짜가 바뀌거나 한 시간마다 다시 받음
+let skyDate = '';
+async function refreshSky() {
+  try {
+    const d = await api('/api/sky');
+    setSkyData(d); skyDate = d.today.date;
+    if (!$('#landing').hidden) drawLanding();
+  } catch { /* 다음에 다시 */ }
+}
+setInterval(() => {
+  const today = new Date(net.now() + 9 * 3600e3).toISOString().slice(0, 10);
+  if (today !== skyDate) refreshSky();
+}, 60000);
+setInterval(refreshSky, 3600000);
+
 async function boot() {
+  refreshSky();
   drawLanding();
   // 상단: 코인(다이어리 보상으로 모은 코인), 가방(산 물건 착용·배치·반려동물), 사용 설명서(청록 표지 책). 상점은 방 문으로 감
   document.querySelectorAll('[data-open-manual]').forEach((b) => { b.innerHTML = iconSvg('book', 24); b.addEventListener('click', () => openManual(0)); });
@@ -233,7 +255,10 @@ async function boot() {
   net.on('gift', ({ gifts }) => showGifts(gifts)); // 접속 중에 받은 선물
   net.on('friend:request', ({ nickname }) => toast(`${nickname} 님이 친구 신청을 보냈어요 · 홈의 ‘친구’에서 확인해요`, 5000));
   net.on('friend:accepted', ({ nickname }) => toast(`${nickname} 님이 친구 신청을 수락했어요`, 4500));
-  $('#friends-btn').addEventListener('click', openFriends);
+  $('#friends-btn').addEventListener('click', () => openFriends());
+  // 방·옥상·상점 위쪽의 '친구': 접속 중인 친구에게 귓속말
+  $('#friends-hud-btn').addEventListener('click', () => openFriends({ onWhisper: place === 'park' ? null : (f) => requestWhisper(f.userId, f.nickname) }));
+  initWhisper({ getMe: () => user?.id });
   $('#account-btn').addEventListener('click', openAccountSettings);
   $('#login-link').addEventListener('click', () => openLogin());
   $('#signup-link').addEventListener('click', openCreateAccount);
@@ -337,6 +362,7 @@ function setHud() {
   $('#hud-place').textContent = PLACES[place].name;
   $('#home-link').hidden = place !== 'room'; // '← 홈으로'는 개인 방에서만
   $('#my-wishes-btn').hidden = place === 'room' || place === 'shop';
+  $('#friends-hud-btn').hidden = place === 'park'; // 공원에서는 귓속말을 하지 않음
   const chat = CHAT_PLACES.includes(place); // 말풍선 대화: 옥상·상점
   $('#chat-form').hidden = !chat;
   $('#chat-input').placeholder = place === 'shop' ? '상점에 있는 사람들에게 한마디 (최대 50자)' : '옥상에 있는 사람들에게 한마디 (최대 50자)';
@@ -404,14 +430,16 @@ function walkLocal(target, seat = null) {
 }
 const sitAtDesk = () => walkLocal(PLACES.room.seats.chair.approach, 'chair');
 
-async function openMonth(month, entryId) {
+async function openMonth(month, entryId, { year = null } = {}) {
   if (place === 'room' && !(await sitAtDesk())) return;
   try {
     const { entries } = await api(`/api/diary/month/${month}`);
     if (!entries.length) return toast('이 달에는 기록이 없어요.');
     const idx = Math.max(0, entries.findIndex((e) => e.id === entryId));
     const [y, m] = month.split('-');
-    openBook({ title: `📖 ${y}년 ${Number(m)}월의 책`, entries, index: entryId ? idx : 0, onDeleted: (e) => { forgetEntry(e.id); refreshRoomBooks(); } });
+    // 책장에서 연 책이면, 닫을 때 방금 보던 해의 책장으로 돌아감
+    const back = year ? () => setTimeout(() => { if (place === 'room' && !$('#game').hidden) openBookshelf({ onOpenMonth: openMonth, onOpenExample: openExample, year }); }, 0) : undefined;
+    openBook({ title: `📖 ${y}년 ${Number(m)}월의 책`, entries, index: entryId ? idx : 0, onDeleted: (e) => { forgetEntry(e.id); refreshRoomBooks(); }, onClose: back });
   } catch (e) { toast(e.message); }
 }
 
@@ -428,13 +456,18 @@ function openExample(examples, id) {
 }
 
 async function onRoomHotspot(id) {
+  if (id === 'clock') { // 탁상시계: 바로 위에 지금 시각 (서버 시각 기준 한국 시간)
+    const r = clockRects(shopState.state?.placed)[0];
+    if (r) { document.querySelectorAll('.clock-tip').forEach((el) => el.remove()); stage.tooltip.hidden = true; stage.banner(r.x + r.w / 2, r.y - 1, kstTimeLabel(net.now()), 3200, 'clock-tip'); }
+    return;
+  }
   if (id === 'desk') {
     firstHint?.remove(); firstHint = null;
     if (await sitAtDesk()) openDeskChat({ onWrite: () => openDiary({ onViewInShelf: openMonth, onSaved: () => refreshRoomBooks(), onReward: showReward }) });
   } else if (id === 'news') {
     if (await walkLocal(PLACES.room.targets.news)) openNewsstand({ onUnread: setNewsUnread });
   } else if (id === 'shelf') {
-    if (await walkLocal(PLACES.room.targets.shelf)) openBookshelf({ onOpenMonth: openMonth, onOpenExample: openExample, placed: shopState.state?.placed || [] });
+    if (await walkLocal(PLACES.room.targets.shelf)) openBookshelf({ onOpenMonth: openMonth, onOpenExample: openExample });
   } else if (id === 'door') {
     if (await walkLocal(PLACES.room.targets.door)) openPlaces({ counts, onChoose: goOutside, shopMonth: shopMonth() });
   } else if (id === 'cd') {
@@ -450,6 +483,7 @@ async function onRoomHotspot(id) {
 const shopMonth = () => shopState.state?.month || Number(new Intl.DateTimeFormat('en', { timeZone: 'Asia/Seoul', month: 'numeric' }).format(new Date()));
 
 function paintShopState(st) {
+  setRoomPlaced(st.placed); // 탁상시계를 누르는 자리
   $('#coin-count').textContent = st.coins;
   $('#coin-chip').hidden = false;
   if (user && st.avatar) {
@@ -620,7 +654,12 @@ function onStar(ev) {
 function bindStage() {
   stage.on('hotspot', (id) => (place === 'room' ? onRoomHotspot(id) : place === 'shop' ? onShopHotspot(id) : onOutdoorHotspot(id)));
   // 다른 사람의 아바타: 닉네임 + 친구 신청
-  stage.on('player', (sid) => { const e = stage.entities.get(sid); if (e?.userId) openProfile({ userId: e.userId, nickname: e.nickname }); });
+  stage.on('player', (sid) => {
+    const e = stage.entities.get(sid);
+    if (!e?.userId) return;
+    // 옥상·상점에서는 귓속말 요청도 (공원에서는 받지도 보내지도 않음)
+    openProfile({ userId: e.userId, nickname: e.nickname, onWhisper: CHAT_PLACES.includes(place) ? () => requestWhisper(e.userId, e.nickname) : null });
+  });
   // 빈 바닥: 방에서는 혼자 걷고, 옥상·공원에서는 서버가 경로를 정해 모든 화면에 같은 움직임을 보냄
   stage.on('floor', async (_id, hit) => {
     if (place === 'room') return walkLocal({ x: hit.x, y: hit.y });
@@ -712,6 +751,8 @@ window.__haru = {
   ambience: () => amb.isNightOn(),
   steps: () => amb.stepLog(),
   roomMusic: () => roomMusic.state(),
+  skyAt: (ms) => setSkyClockOverride(ms), // 점검용: 하늘 시각 고정 (null이면 원래대로)
+  skyNow: () => import('./render/sky.js').then((m) => m.lightAt(net.now())),
   shop: () => ({ ...shopState.state, cart: [...shopState.cart] }),
   roomMusicSkip: () => roomMusic._skipToEnd(),
   get star() { return stage?.star; },

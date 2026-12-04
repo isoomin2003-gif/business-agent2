@@ -33,5 +33,7 @@ services:
         sync: false
       - key: SUPABASE_SECRET_KEY
         sync: false
+      - key: KASI_SERVICE_KEY
+        sync: false
       - key: MAX_VIDEO_MB
         value: "50"

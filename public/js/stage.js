@@ -4,6 +4,7 @@ import { drawAvatar } from './render/avatar.js';
 import { SCALE, ready } from './render/backdrops.js';
 import { positionAt, snapWalkable } from './shared/places.js';
 import { now } from './net.js';
+import { applySky, applyGrade } from './render/sky.js';
 
 const W = 320, H = 180;
 const BUBBLE_MS = 5200;
@@ -222,6 +223,7 @@ export class Stage {
     const c = this.c, t = now();
     c.setTransform(SCALE, 0, 0, SCALE, 0, 0); c.imageSmoothingEnabled = false;
     c.drawImage(this.bg, 0, 0, W, H);
+    applySky(c, this.scene.id, t); // 서울의 일출·일몰에 맞춘 낮·노을·밤 (서버 시각)
     this.scene.animate?.(c, t, this.sceneState);
     this.drawStar(c, t);
     this.drawMarkers(c, t);
@@ -244,6 +246,7 @@ export class Stage {
       }
       if (e.wish && e.wish.until > Date.now()) this.drawWishIcon(c, p.x, (seated ? p.y + 2 - SIT_H * this.avScale() : p.y - STAND_H * this.avScale()) - 8, t, this.hover?.type === 'wish' && this.hover.id === e.id);
     }
+    applyGrade(c, this.scene.id, t); // 장면 전체의 빛 (아바타·소품까지 같은 빛)
     this.layoutOverlay();
     this.updateCamera();
   }

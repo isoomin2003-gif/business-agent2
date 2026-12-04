@@ -4,6 +4,7 @@
 // - 진열대 두 개는 아바타보다 앞에 다시 그려(발이 진열대 다리선 y 124보다 위 = 진열대 뒤) 진열대 뒤로 지나갈 때 가려짐
 import { drawBackdrop, SHOP_OCC, SHOP_PARTS } from '../render/backdrops.js';
 import { glow } from '../render/pixel.js';
+import { nightness } from '../render/sky.js';
 
 const part = (name) => (c) => {
   const im = SHOP_PARTS[name];
@@ -18,7 +19,7 @@ export const shop = {
   id: 'shop',
   background(c) { drawBackdrop(c, 'shop'); },
   animate(c, t) {
-    glow(c, 276, 40, 16, '255,200,120', 0.07 + Math.sin(t / 800) * 0.02); // 계산대 스탠드
+    glow(c, 276, 40, 16, '255,200,120', (0.07 + Math.sin(t / 800) * 0.02) * nightness(t)); // 계산대 스탠드 (낮에는 약하게)
   },
   props: [
     { y: 124, draw: part('left') },

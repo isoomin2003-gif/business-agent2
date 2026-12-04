@@ -2,8 +2,6 @@
 // 일반 화면은 질문 → 짧은 답 → 관련 일기 카드만. 검색 과정(검색어·건수·AI 판단)은 시연 모드에서만 펼쳐 볼 수 있음.
 import { api, localToday, koDate, store, esc } from '../api.js';
 import { openModal } from './modal.js';
-import { drawBackdrop, drawColoredBooks, bookRects, SHELF_BOX, SCALE, ready as backdropsReady } from '../render/backdrops.js';
-import { drawRoomItems } from '../render/roomitems.js';
 
 const shortDate = (d) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일`;
 // 시연 모드: /demo에서 시연 키를 확인한 브라우저에만 켜짐. 서버도 키가 맞을 때만 검색 과정을 돌려줌
@@ -31,13 +29,20 @@ function traceHtml(r) {
   return `<details class="trace"><summary>검색 과정 보기 <span class="badge">시연 모드</span></summary><ol>${rows}</ol>${sent}</details>`;
 }
 
-export async function openBookshelf({ onOpenMonth, onOpenExample, startMode = 'mine', placed = [] }) {
+// 다이어리 보관 책장: 연도마다 12권(1~12월). 기록이 있는 달은 계정에 저장된 책 색, 없는 달은 기본 회갈색
+// 책 색 이름 m1~m12 = 방 책장 그림에 칠한 그 달의 색 (방과 같은 색)
+const BOOK_COLOR = { m1: '#843d42', m2: '#434d77', m3: '#6d7c46', m4: '#ae633b', m5: '#924e6c', m6: '#3a6767', m7: '#a6783c', m8: '#5f416d', m9: '#984a3a', m10: '#537053', m11: '#b37c7d', m12: '#3f4e6d' };
+// 달마다 조금씩 다른 높이(%)와 장식 — 연도를 바꿔도 같은 자리·같은 모양
+const SPINE = [96, 88, 100, 86, 98, 90, 94, 86, 100, 88, 97, 89];
+const DECO = { 1: 'label', 4: 'ribbon', 8: 'label', 10: 'ribbon' };
+
+export async function openBookshelf({ onOpenMonth, onOpenExample, startMode = 'mine', year: startYear = null }) {
   const m = openModal({
     title: '내 책장', wide: true, label: '내 책장',
     html: `<div class="year-shelf">
-      <div class="ys-head"><button class="btn btn-small" data-dy="-1" aria-label="이전 해 책장">◀</button><b id="ys-year" aria-live="polite">…</b><button class="btn btn-small" data-dy="1" aria-label="다음 해 책장">▶</button></div>
-      <div class="ys-stage"><canvas id="ys-canvas" aria-hidden="true"></canvas><div id="ys-hits"></div></div>
-      <p class="muted ys-note" id="ys-note">위칸은 왼쪽부터 1~6월, 아래칸은 7~12월이에요. 그달에 일기를 쓰면 그 달의 책에 색이 들어요. 🔒 다이어리는 나만 볼 수 있어요.</p>
+      <div class="ys-head"><button class="ys-arrow" data-dy="-1" aria-label="이전 해 책장">〈</button><b id="ys-year" aria-live="polite">…</b><button class="ys-arrow" data-dy="1" aria-label="다음 해 책장">〉</button></div>
+      <div class="ys-case" id="ys-case">${Array.from({ length: 12 }, (_, i) => `<button class="ys-book" data-m="${i + 1}" style="--h:${SPINE[i]}%" ${DECO[i + 1] ? `data-deco="${DECO[i + 1]}"` : ''}><span class="ys-label"><span class="ys-n">${i + 1}</span>월</span></button>`).join('')}</div>
+      <p class="muted ys-note" id="ys-note">그달에 일기를 쓰면 그 달의 책에 색이 들어요. 🔒 다이어리는 나만 볼 수 있어요.</p>
     </div>
     <section class="memory">
       <h2 style="margin-bottom:8px">🔎 기억 찾기</h2>
@@ -64,36 +69,36 @@ export async function openBookshelf({ onOpenMonth, onOpenExample, startMode = 'm
   if (!store.get('aiNoticeSeen')) $('#m-notice').hidden = false;
   $('#m-notice-ok').addEventListener('click', () => { store.set('aiNoticeSeen', true); $('#m-notice').hidden = true; });
 
-  // 연도별 책장: 올해 책장으로 열고 ◀ ▶로 지난해 책장(그때 색 그대로)을 둘러봄. 책을 누르면 그해 그달의 일기만
-  let shown = null, info = null;
+  // 연도별 책장: 올해 책장으로 열고(책을 읽고 돌아오면 보던 해), 〈 〉로 기록이 있는 해를 오감. 책 자리·책장 크기는 늘 같음
+  let shown = null, info = null, years = [];
   async function showYear(year) {
     try { info = await api(`/api/books${year ? `?year=${year}` : ''}`); } catch (e) { $('#ys-note').textContent = e.message; return; }
     shown = info.year;
+    years = [...new Set([...info.years.map(Number), info.thisYear])].filter((y) => y <= info.thisYear).sort((a, b) => a - b);
     $('#ys-year').textContent = `${shown}년`;
-    m.$('[data-dy="-1"]').disabled = shown <= Math.min(...info.years);
-    m.$('[data-dy="1"]').disabled = shown >= info.thisYear;
-    await backdropsReady;
-    const cv = $('#ys-canvas'), k = SCALE * 2;
-    cv.width = SHELF_BOX.w * k; cv.height = SHELF_BOX.h * k;
-    const c = cv.getContext('2d');
-    c.setTransform(k, 0, 0, k, -SHELF_BOX.x * k, -SHELF_BOX.y * k);
-    const paint = () => { drawBackdrop(c, 'room'); drawColoredBooks(c, info.books); drawRoomItems(c, placed, () => { if (shown === info.year) paint(); }); };
-    paint();
+    m.$('[data-dy="-1"]').disabled = !years.some((y) => y < shown);
+    m.$('[data-dy="1"]').disabled = !years.some((y) => y > shown);
     const has = new Map(info.books.map((b) => [b.month, b]));
-    $('#ys-hits').innerHTML = bookRects().map((r) => {
-      const b = has.get(r.month);
-      const st = `left:${(r.x - SHELF_BOX.x) / SHELF_BOX.w * 100}%;top:${(r.y - SHELF_BOX.y) / SHELF_BOX.h * 100}%;width:${r.w / SHELF_BOX.w * 100}%;height:${r.h / SHELF_BOX.h * 100}%`;
-      return `<button class="ys-book${b ? ' on' : ''}" data-m="${r.month}" style="${st}" aria-label="${shown}년 ${r.month}월 책${b ? `, ${b.count}장` : ', 아직 기록 없음'}" title="${r.month}월${b ? ` · ${b.count}장` : ''}"></button>`;
-    }).join('');
-    m.$$('.ys-book').forEach((el) => el.addEventListener('click', () => {
-      const mo = Number(el.dataset.m);
-      if (!has.has(mo)) { $('#ys-note').textContent = `${shown}년 ${mo}월에는 아직 일기가 없어요.`; return; }
-      m.close(); onOpenMonth(`${shown}-${String(mo).padStart(2, '0')}`);
-    }));
+    m.$$('.ys-book').forEach((el) => {
+      const mo = Number(el.dataset.m), b = has.get(mo);
+      el.classList.toggle('on', !!b);
+      el.style.setProperty('--c', b ? (BOOK_COLOR[b.color] || BOOK_COLOR[`m${mo}`]) : '');
+      el.setAttribute('aria-label', `${shown}년 ${mo}월 책${b ? `, ${b.count}장` : ', 아직 기록 없음'}`);
+      el.title = `${mo}월${b ? ` · ${b.count}장` : ''}`;
+    });
     $('#ys-note').textContent = info.books.length ? `${shown}년 · 책 ${info.books.length}권에 기록이 있어요. 책을 누르면 그달의 일기가 열려요.` : `${shown}년 책장은 아직 비어 있어요. 책상에서 이달의 첫 일기를 남기면 이달의 책에 색이 들어요.`;
   }
-  m.$$('[data-dy]').forEach((b) => b.addEventListener('click', () => { if (shown) showYear(shown + Number(b.dataset.dy)); }));
-  showYear();
+  m.$$('.ys-book').forEach((el) => el.addEventListener('click', () => {
+    const mo = Number(el.dataset.m);
+    if (!info?.books.some((b) => b.month === mo)) { $('#ys-note').textContent = `${shown}년 ${mo}월에는 아직 일기가 없어요.`; return; }
+    m.close(); onOpenMonth(`${shown}-${String(mo).padStart(2, '0')}`, null, { year: shown });
+  }));
+  m.$$('[data-dy]').forEach((b) => b.addEventListener('click', () => {
+    if (!shown) return;
+    const next = Number(b.dataset.dy) < 0 ? [...years].reverse().find((y) => y < shown) : years.find((y) => y > shown);
+    if (next) showYear(next);
+  }));
+  showYear(startYear);
 
   const chips = {
     mine: ['이번 달에 친구랑 웃었던 날이 언제였지?', '비 오는 날 창밖을 찍었던 게 언제였지?'],
