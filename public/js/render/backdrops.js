@@ -4,7 +4,7 @@ export const SCALE = 4; // 캔버스 내부 해상도 = 320×180 × 4 (그림을
 export const W = 320, H = 180;
 
 // 그림을 바꾸면 V를 올림: 예전에 받아 둔 그림(브라우저 캐시) 대신 새 그림을 바로 받음
-export const V = '20261204';
+export const V = '20261204b';
 const files = { room: `/img/scenes/room.webp?v=${V}`, rooftop: `/img/scenes/rooftop.webp?v=${V}`, park: `/img/scenes/park.webp?v=${V}` };
 export const IMGS = {};
 const loads = [];
