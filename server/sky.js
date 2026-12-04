@@ -11,6 +11,8 @@ const SEOUL = { lat: 37.5665, lon: 126.978 };
 const KASI_URL = () => process.env.KASI_API_URL || 'https://apis.data.go.kr/B090041/openapi/service/RiseSetInfoService/getAreaRiseSetInfo';
 const RETRY_MS = 60 * 60 * 1000; // 계산값만 있는 날은 한 시간마다 다시 조회해 봄
 const lastTry = new Map();
+// 마지막 천문연 조회 결과 (키·주소는 담지 않음): 화면의 /api/sky 에서 확인용
+const kasiStatus = { at: null, ok: null, error: null };
 
 // ── 서울 좌표로 계산 (표준 일출 방정식) ──
 const rad = Math.PI / 180;
@@ -55,6 +57,9 @@ export async function fetchKasi(dateKST) {
   if (!r.ok) throw new Error(`KASI ${r.status}`);
   const code = tag(xml, 'resultCode');
   if (code && code !== '00') throw new Error(`KASI ${code} ${tag(xml, 'resultMsg') || ''}`);
+  // 공공데이터포털 인증 오류는 다른 형식 (예: SERVICE_KEY_IS_NOT_REGISTERED_ERROR — 키 승인 후 반영까지 1~2시간 걸리기도 함)
+  const auth = tag(xml, 'returnAuthMsg');
+  if (auth && auth !== 'NORMAL_CODE' && auth !== 'NORMAL SERVICE.') throw new Error(`공공데이터포털 ${tag(xml, 'returnReasonCode') || ''} ${auth}`);
   const out = { date: dateKST, civilDawn: hhmm(dateKST, tag(xml, 'civilm')), sunrise: hhmm(dateKST, tag(xml, 'sunrise')), sunset: hhmm(dateKST, tag(xml, 'sunset')), civilDusk: hhmm(dateKST, tag(xml, 'civile')), source: 'kasi' };
   if (!out.civilDawn || !out.sunrise || !out.sunset || !out.civilDusk) throw new Error('KASI 응답에 출몰시각이 없어요');
   return out;
@@ -77,8 +82,8 @@ export function sunTimes(dateKST) {
       lastTry.set(dateKST, Date.now());
       try {
         const v = await fetchKasi(dateKST);
-        if (v) { await store(v); return v; }
-      } catch (e) { console.warn(`[sky] 출몰시각 조회 실패 (${dateKST}):`, e.message); }
+        if (v) { Object.assign(kasiStatus, { at: new Date().toISOString(), ok: true, error: null }); await store(v); return v; }
+      } catch (e) { Object.assign(kasiStatus, { at: new Date().toISOString(), ok: false, error: String(e.message).slice(0, 160) }); console.warn(`[sky] 출몰시각 조회 실패 (${dateKST}):`, e.message); }
     }
     if (row) return fromRow(row);
     const v = calcSun(dateKST);
@@ -95,7 +100,7 @@ skyRouter.get('/sky', async (req, res, next) => {
   try {
     const today = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || '')) ? String(req.query.date) : kstDate(now());
     const [t, m] = await Promise.all([sunTimes(today), sunTimes(addDays(today, 1))]);
-    res.json({ today: t, tomorrow: m, serverNow: now() });
+    res.json({ today: t, tomorrow: m, serverNow: now(), kasi: { configured: !!process.env.KASI_SERVICE_KEY, ...kasiStatus } });
   } catch (e) { next(e); }
 });
 /** 서버가 켜질 때와 6시간마다 오늘·내일 값을 미리 준비 */
