@@ -4,7 +4,7 @@ export const SCALE = 4; // 캔버스 내부 해상도 = 320×180 × 4 (그림을
 export const W = 320, H = 180;
 
 // 그림을 바꾸면 V를 올림: 예전에 받아 둔 그림(브라우저 캐시) 대신 새 그림을 바로 받음
-export const V = '20261204b';
+export const V = '20261213';
 const files = { room: `/img/scenes/room.webp?v=${V}`, rooftop: `/img/scenes/rooftop.webp?v=${V}`, park: `/img/scenes/park.webp?v=${V}` };
 export const IMGS = {};
 const loads = [];
@@ -72,18 +72,22 @@ export async function loadShop(m) {
 export const WISH_NOTE = new Image(); WISH_NOTE.src = `/img/scenes/wish-note.png?v=${V}`;
 loads.push(WISH_NOTE.decode().catch(() => {}));
 
+// 옥상의 낮·노을 그림 (밤 그림과 같은 구도·같은 위치로 겹쳐 그림). 첫 화면을 늦추지 않게 기다리지 않고 받음
+for (const id of ['rooftop-day', 'rooftop-sunset']) { const im = new Image(); im.decoding = 'async'; im.src = `/img/scenes/${id}.webp?v=${V}`; IMGS[id] = im; }
+
 /** 세 그림을 모두 불러왔을 때 */
 export const ready = Promise.all(loads);
 export const loaded = (id) => IMGS[id]?.complete && IMGS[id].naturalWidth > 0;
 
-/** 배경 그림을 320×180 좌표 전체에 그림 (확대·축소는 부드럽게) */
-export function drawBackdrop(c, id) {
+/** 배경 그림을 320×180 좌표 전체에 그림 (확대·축소는 부드럽게). alpha < 1이면 그만큼 비치게 겹쳐 그림 */
+export function drawBackdrop(c, id, alpha = 1) {
   const img = IMGS[id];
-  if (!loaded(id)) { c.fillStyle = '#1b1426'; c.fillRect(0, 0, W, H); return; }
-  const smooth = c.imageSmoothingEnabled;
-  c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high';
+  if (!loaded(id)) { if (alpha >= 1) { c.fillStyle = '#1b1426'; c.fillRect(0, 0, W, H); } return; }
+  if (alpha <= 0.002) return;
+  const smooth = c.imageSmoothingEnabled, a = c.globalAlpha;
+  c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.globalAlpha = Math.min(1, alpha);
   c.drawImage(img, 0, 0, W, H);
-  c.imageSmoothingEnabled = smooth;
+  c.imageSmoothingEnabled = smooth; c.globalAlpha = a;
 }
 
 /** 배경의 일부(좌표 사각형들)를 그 위에 다시 그림 → 의자 등받이처럼 앉은 아바타 앞에 있어야 하는 부분 */

@@ -30,6 +30,18 @@ export function lightAt(ms) {
   }
   return { day: Math.max(0, Math.min(1, day)), glow: Math.max(0, Math.min(1, glow)) };
 }
+/**
+ * 낮·노을·밤 그림을 따로 가진 장면(옥상)의 섞는 비율: 밤 그림 위에 노을 그림을 sunset만큼, 그 위에 낮 그림을 day만큼
+ * - 낮: 낮 그림 100% / 일몰 1시간 전부터 노을 그림이 들어와 일몰 때 노을 그림 100%
+ * - 일몰 뒤 시민박명이 끝날 때까지 노을 그림이 밤 그림으로 천천히 바뀜 (아침은 반대로)
+ */
+export function sceneWeights(ms) {
+  const L = lightAt(ms);
+  return { day: L.day * (1 - L.glow), sunset: 1 - (1 - L.glow) * (1 - L.day), light: L };
+}
+/** 따로 그린 낮·노을 그림이 있어 색 덧칠을 하지 않는 장면 */
+const OWN_ART = { rooftop: true };
+
 /** 밤 불빛(램프·랜턴·반딧불)의 세기: 낮에는 약하게 */
 export const nightness = (ms) => 1 - lightAt(ms).day * 0.85;
 
@@ -40,7 +52,7 @@ function mask(name) {
   const im = masks[name];
   return im.complete && im.naturalWidth ? im : null;
 }
-const OUTDOOR = { rooftop: true, park: true };
+const OUTDOOR = { park: true };
 const SKY = {
   day: [[0, '#4f9fe3'], [0.65, '#8fc8f0'], [1, '#cfe9f6']],
   dusk: [[0, '#3b3f86'], [0.45, '#b4597c'], [0.8, '#f08a5d'], [1, '#ffc27a']],
@@ -78,6 +90,7 @@ function layer(scene, L, cw, chh) {
 /** 1) 하늘·불빛 (배경을 그린 직후, 아바타보다 먼저) */
 export function applySky(c, scene, ms) {
   const L = lightAt(ms);
+  if (OWN_ART[scene]) return L;
   if (L.day < 0.003 && L.glow < 0.003) return L; // 밤: 그림 그대로
   c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
   c.drawImage(layer(scene, L, c.canvas.width, c.canvas.height), 0, 0);
@@ -88,6 +101,7 @@ export function applySky(c, scene, ms) {
 /** 2) 장면 전체의 빛 (아바타·소품까지 다 그린 뒤): 낮에는 밝고 산뜻하게, 노을 무렵 따뜻하게, 방·상점은 창으로 들어오는 빛 */
 export function applyGrade(c, scene, ms) {
   const L = lightAt(ms);
+  if (OWN_ART[scene]) return L; // 옥상은 낮·노을 그림을 그대로 씀 → 아바타·닉네임에 색이 덧입혀지지 않음
   if (L.day < 0.003 && L.glow < 0.003) return L;
   const cw = c.canvas.width, chh = c.canvas.height, indoor = !OUTDOOR[scene];
   c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
