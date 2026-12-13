@@ -169,17 +169,6 @@ export async function findScenePhoto(req) {
   return { v: 5, kind: 'photo', url: c.url, page: c.page, caption: line(pick.json.caption, 40) || line(c.desc, 40), artist: c.artist || '위키미디어 공용', artistUrl: c.artistUrl || c.page, license: c.license, licenseUrl: c.licenseUrl || c.page, scene };
 }
 
-/** 사용자 대화 원문이 검색어에 그대로 들어가지 않게 (8자 이상 겹치면 버림) */
-function cleanQuery(q, answers, nickname) {
-  const s = line(q, 40).replace(/["'“”‘’]/g, '');
-  if (!s) return null;
-  if (nickname && s.includes(nickname)) return null;
-  const flat = answers.join(' ');
-  if (s.length >= 8 && flat.includes(s)) return null;
-  return s;
-}
-
-/**
 // ── 임시 점검: 대표 이미지가 빠진 원인 (토큰 필요, 제목·본문·사용자 정보 없이 숫자·상태만) ──
 export async function diagNewsImages(token, rerun = false) {
   if (crypto.createHash('sha256').update(String(token || '')).digest('hex') !== '0b9100e41eeaad4a1e1151f367d8c671c91ba8022a1b5d32b0232f07c268f3cc') return null;
@@ -203,6 +192,16 @@ export async function diagNewsImages(token, rerun = false) {
     out.push(o);
   }
   return out;
+}
+
+/** 사용자 대화 원문이 검색어에 그대로 들어가지 않게 (8자 이상 겹치면 버림) */
+function cleanQuery(q, answers, nickname) {
+  const s = line(q, 40).replace(/["'“”‘’]/g, '');
+  if (!s) return null;
+  if (nickname && s.includes(nickname)) return null;
+  const flat = answers.join(' ');
+  if (s.length >= 8 && flat.includes(s)) return null;
+  return s;
 }
 
 /**
