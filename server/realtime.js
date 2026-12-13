@@ -9,6 +9,7 @@ import { isAdminKey } from './auth.js';
 import { config } from './config.js';
 import { getSong, songTrack } from './compose.js';
 import { initWhisper, attachWhisper, whisperPlaceChanged, endWhispersOf } from './whisper.js';
+import { isNight } from './sky.js';
 export { endWhispersOf };
 
 export const CHAT_MAX = 50;
@@ -131,10 +132,15 @@ function setMovement(placeId, p, target, seatId) {
 }
 
 // ───────────── 별똥별 ─────────────
+// 저절로 지나가는 별똥별은 서울의 밤(저녁 시민박명이 끝난 뒤 ~ 아침 시민박명 전)에만. 낮·노을 무렵에는 건너뜀
+// (발표 시연 도구의 '별똥별 즉시 발생'은 시간과 상관없이 동작)
 function scheduleStar(placeId) {
   const { minSec, maxSec } = config.star;
   const delay = (minSec + Math.random() * Math.max(0, maxSec - minSec)) * 1000;
-  setTimeout(() => { fireStar(placeId); scheduleStar(placeId); }, delay).unref?.();
+  setTimeout(async () => {
+    try { if (await isNight()) fireStar(placeId); } catch (e) { console.warn('[star]', e.message); }
+    scheduleStar(placeId);
+  }, delay).unref?.();
 }
 
 export function fireStar(placeId) {

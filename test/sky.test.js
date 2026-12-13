@@ -6,6 +6,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { io as ioc } from 'socket.io-client';
 
 const PORT = 4700 + Math.floor(Math.random() * 90);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -23,7 +24,7 @@ before(async () => {
   await new Promise((r) => mock.listen(0, '127.0.0.1', r));
   proc = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', 'server/index.js'], {
     env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, ALLOW_TEST_CLOCK: '1', OPENROUTER_API_KEY: '', DATABASE_URL: process.env.TEST_DATABASE_URL || '', SUPABASE_URL: '', SUPABASE_SECRET_KEY: '',
-      KASI_SERVICE_KEY: 'test-key', KASI_API_URL: `http://127.0.0.1:${mock.address().port}/RiseSetInfoService/getAreaRiseSetInfo` },
+      KASI_SERVICE_KEY: 'test-key', STAR_MIN_SEC: '1', STAR_MAX_SEC: '1', KASI_API_URL: `http://127.0.0.1:${mock.address().port}/RiseSetInfoService/getAreaRiseSetInfo` },
     stdio: ['ignore', 'ignore', 'inherit'],
   });
   for (let i = 0; i < 80; i++) { try { await fetch(`${BASE}/healthz`); return; } catch { await new Promise((r) => setTimeout(r, 100)); } }
@@ -52,4 +53,25 @@ test('조회가 실패하면 저장해 둔 그 날짜의 값, 그것도 없으�
   assert.equal(calc.today.source, 'calc');
   assert.deepEqual([kst(calc.today.sunrise), kst(calc.today.sunset)], ['06:37', '18:43']);
   assert.ok(Date.parse(calc.today.civilDawn) < Date.parse(calc.today.sunrise) && Date.parse(calc.today.sunset) < Date.parse(calc.today.civilDusk));
+});
+
+test('별똥별은 서울의 밤(저녁 시민박명 끝 ~ 아침 시민박명 전)에만 저절로 지나감', async () => {
+  mode = 'ok';
+  const res = await fetch(`${BASE}/api/guest`, { method: 'POST' });
+  const cookie = res.headers.get('set-cookie').split(';')[0];
+  const s = await new Promise((r) => { const x = ioc(BASE, { extraHeaders: { cookie }, transports: ['websocket'] }); x.on('connect', () => r(x)); });
+  await new Promise((r) => s.emit('join', { place: 'rooftop' }, r));
+  let n = 0; s.on('star', () => { n++; });
+  const clock = (at) => fetch(`${BASE}/api/test/clock`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ at }) });
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  try {
+    for (const at of ['2026-12-04T12:00:00+09:00', '2026-12-04T17:20:00+09:00', '2026-12-04T07:10:00+09:00']) { // 낮 · 노을(일몰 뒤 박명) · 아침 박명
+      await clock(at); n = 0; await wait(2600);
+      assert.equal(n, 0, `${at}에는 별똥별이 없어야 함`);
+    }
+    for (const at of ['2026-12-04T22:00:00+09:00', '2026-12-05T03:00:00+09:00']) { // 밤 · 새벽(박명 전)
+      await clock(at); n = 0; await wait(2600);
+      assert.ok(n >= 1, `${at}에는 별똥별이 지나가야 함`);
+    }
+  } finally { s.close(); await fetch(`${BASE}/api/test/clock`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reset: true }) }); }
 });

@@ -92,6 +92,11 @@ export function sunTimes(dateKST) {
   })().finally(() => pending.delete(dateKST)));
   return pending.get(dateKST);
 }
+/** 지금(서버 시각)이 서울의 밤인지: 저녁 시민박명이 끝난 뒤 ~ 아침 시민박명이 시작되기 전 (화면의 밤 그림과 같은 기준) */
+export async function isNight(ms = now()) {
+  const d = await sunTimes(kstDate(ms));
+  return ms < Date.parse(d.civilDawn) || ms >= Date.parse(d.civilDusk);
+}
 const addDays = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
 export const skyRouter = express.Router();
