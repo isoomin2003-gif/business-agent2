@@ -16,6 +16,7 @@ import { recoveryRouter, issueRecoveryCode } from './recovery.js';
 import { skyRouter, startSkyPrefetch } from './sky.js';
 import { newsRouter, startNewsScheduler, catchUp } from './news.js';
 import { setNow, resetClock, now as clockNow } from './kst.js';
+import { noticeRouter } from './notices.js';
 import { adminApi, adminPages } from './admin.js';
 import { endWhispersOf, setupRealtime, counts, onlineCount, fireStar, getRadio, renameLive, setAvatarLive, dropSessionSockets } from './realtime.js';
 import { TRACKS } from './tracks.js';
@@ -199,6 +200,7 @@ app.use('/api', shopRouter);
 app.use('/api', friendsRouter);
 app.use('/api', recoveryRouter);
 app.use('/api', skyRouter);
+app.use('/api', noticeRouter);
 // ── 관리자 페이지(/admin): ADMIN_USER_IDS의 정식 계정만, 아니면 없는 주소처럼 404 ──
 app.use('/api/manage', express.json(), adminApi);
 app.use(adminPages);

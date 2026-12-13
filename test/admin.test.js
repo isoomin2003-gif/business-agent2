@@ -135,3 +135,58 @@ test('이용 정지: 바로 접속 끊김·로그인 불가(비밀번호가 맞�
   assert.equal((await A.admin(`/users/${A.id}/suspend`, {})).status, 400);
   assert.equal((await A.admin('/users/nope/suspend', {})).status, 404);
 });
+
+test('공지사항: 관리자만 쓰기·고치기·삭제, 사용자에게는 게시된 것만(고정 → 최신순), 읽음 표시는 계정별', async () => {
+  // 관리자가 아니면 공지 관리 API도 없는 주소
+  assert.equal((await B.admin('/notices')).status, 404);
+  assert.equal((await B.admin('/notices', { title: 't', body: 'b', published: true })).status, 404);
+  assert.equal((await G.admin('/notices', { title: 't', body: 'b', published: true })).status, 404);
+  assert.equal((await A.call('/api/manage/notices', { title: 't', body: 'b' })).status, 400); // 관리자 화면 머리글 없음
+  // 길이·빈 값 검사
+  assert.equal((await A.admin('/notices', { title: '', body: '내용' })).status, 400);
+  assert.equal((await A.admin('/notices', { title: '가'.repeat(61), body: '내용' })).status, 400);
+  assert.equal((await A.admin('/notices', { title: '제목', body: '가'.repeat(2001) })).status, 400);
+
+  const draft = (await A.admin('/notices', { title: '아직 비밀', body: '임시 저장', published: false })).body.id;
+  const first = (await A.admin('/notices', { title: '첫 공지', body: '<script>alert(1)</script>\n둘째 줄', published: true })).body.id;
+  await sleep(5);
+  const imp = (await A.admin('/notices', { title: '중요 공지', body: '꼭 읽어 주세요', important: true, published: true })).body.id;
+  await sleep(5);
+  const pin = (await A.admin('/notices', { title: '고정 공지', body: '맨 위', pinned: true, published: true })).body.id;
+
+  // 로그인 안 한 사람도 목록은 봄 (읽음 표시 없음), 임시 저장은 안 보임
+  const pub = JSON.parse((await anon('/api/notices')).text);
+  assert.deepEqual(pub.notices.map((n) => n.id), [pin, imp, first]);
+  assert.equal(pub.notices[0].read, undefined);
+  assert.equal(pub.notices[2].body, '<script>alert(1)</script>\n둘째 줄'); // 글자 그대로 저장 (화면에서 이스케이프)
+  assert.ok(!JSON.stringify(pub).includes(draft));
+
+  let mine = (await B.call('/api/notices')).body;
+  assert.equal(mine.unread, 3); assert.ok(mine.notices.every((n) => n.read === false));
+  // 읽음: 게시된 것만, 다른 계정에는 영향 없음
+  assert.equal((await B.call('/api/notices/read', { ids: [imp, draft, 'nope'] })).body.marked, 1);
+  mine = (await B.call('/api/notices')).body;
+  assert.equal(mine.unread, 2); assert.equal(mine.notices.find((n) => n.id === imp).read, true);
+  assert.equal((await G.call('/api/notices')).body.unread, 3);
+  assert.equal((await anon('/api/notices/read')).status, 404); // GET은 없음
+  assert.equal((await fetch(`${BASE}/api/notices/read`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"ids":[]}' })).status, 401);
+
+  // 고치기: 게시일·읽음 표시는 그대로 / 내리면 사용자에게 안 보임
+  const before = (await A.admin('/notices')).body.notices.find((n) => n.id === imp);
+  assert.equal(before.reads, 1);
+  await sleep(5);
+  assert.equal((await A.admin(`/notices/${imp}`, { title: '중요 공지(수정)', body: '꼭 읽어 주세요!', important: true, published: true }, 'PUT')).status, 200);
+  const after1 = (await A.admin('/notices')).body.notices.find((n) => n.id === imp);
+  assert.equal(after1.publishedAt, before.publishedAt); assert.equal(after1.reads, 1); assert.equal(after1.title, '중요 공지(수정)');
+  assert.equal((await A.admin(`/notices/${pin}`, { title: '고정 공지', body: '맨 위', pinned: true, published: false }, 'PUT')).status, 200);
+  assert.ok(!(await B.call('/api/notices')).body.notices.some((n) => n.id === pin));
+  // 임시 저장을 게시하면 그때 게시일이 정해짐
+  assert.equal((await A.admin(`/notices/${draft}`, { title: '이제 공개', body: '게시', published: true }, 'PUT')).status, 200);
+  assert.equal((await B.call('/api/notices')).body.notices[0].id, draft);
+  // 삭제 (읽음 기록도 함께)
+  assert.equal((await A.admin(`/notices/${imp}`, null, 'DELETE')).status, 200);
+  assert.equal((await A.admin(`/notices/${imp}`, null, 'DELETE')).status, 404);
+  assert.ok(!(await B.call('/api/notices')).body.notices.some((n) => n.id === imp));
+  assert.equal((await B.admin(`/notices/${first}`, null, 'DELETE')).status, 404); // 일반 회원은 못 지움
+  assert.ok((await B.call('/api/notices')).body.notices.some((n) => n.id === first));
+});

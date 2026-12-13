@@ -97,9 +97,68 @@ $('#search').addEventListener('submit', (e) => { e.preventDefault(); loadUsers($
 
 async function all() {
   const b = $('#refresh'); b.disabled = true;
-  await Promise.all([loadOverview(), loadServices(), loadUsers($('#q').value.trim())]).catch((err) => toast(err.message));
+  await Promise.all([loadOverview(), loadServices(), loadUsers($('#q').value.trim()), loadNoticesAdmin()]).catch((err) => toast(err.message));
   b.disabled = false;
 }
 $('#refresh').addEventListener('click', all);
 all();
 setInterval(() => { if (!document.hidden) loadOverview().catch(() => {}); }, 30_000); // 접속자 수는 30초마다
+
+// ── 공지사항 ──
+let notices = [], editing = null;
+const nt = { title: $('#nt-title'), body: $('#nt-body'), imp: $('#nt-important'), pin: $('#nt-pinned') };
+const counts = () => { $('#nt-title-n').textContent = `${nt.title.value.length}/60`; $('#nt-body-n').textContent = `${nt.body.value.length}/2000`; };
+nt.title.addEventListener('input', counts); nt.body.addEventListener('input', counts);
+function resetForm() {
+  editing = null; $('#nt-form').reset(); $('#nt-form').classList.remove('editing');
+  $('#nt-form-title').textContent = '새 공지 쓰기'; $('#nt-cancel').hidden = true; counts();
+}
+async function loadNoticesAdmin() {
+  notices = (await api('/notices')).notices;
+  $('#nt-list').innerHTML = notices.length ? `<thead><tr><th>제목·내용</th><th>상태</th><th>게시일</th><th class="n">읽은 계정</th><th></th></tr></thead><tbody>${notices.map((n) => `<tr>
+      <td class="t">${n.pinned ? '<span class="tag">고정</span> ' : ''}${n.important ? '<span class="tag off">중요</span> ' : ''}<b>${esc(n.title)}</b><small>${esc(n.body)}</small></td>
+      <td>${n.published ? '<span class="tag member">게시 중</span>' : '<span class="tag">임시 저장</span>'}</td>
+      <td>${n.publishedAt ? kst(n.publishedAt) : '—'}${n.updatedAt !== n.createdAt ? `<br><span class="muted">고침 ${kst(n.updatedAt)}</span>` : ''}</td>
+      <td class="n">${fmt(n.reads)}</td>
+      <td><div class="acts"><button type="button" data-edit="${esc(n.id)}">고치기</button>${n.published ? `<button type="button" data-hide="${esc(n.id)}">내리기</button>` : `<button type="button" data-show="${esc(n.id)}">게시</button>`}<button type="button" class="danger" data-del="${esc(n.id)}">삭제</button></div></td>
+    </tr>`).join('')}</tbody>` : '<tbody><tr><td class="muted">아직 쓴 공지가 없어요.</td></tr></tbody>';
+}
+const payload = (n, published) => ({ title: n.title, body: n.body, important: n.important, pinned: n.pinned, published });
+$('#nt-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const publish = e.submitter?.dataset.publish === '1';
+  const body = { title: nt.title.value, body: nt.body.value, important: nt.imp.checked, pinned: nt.pin.checked, published: publish };
+  if (!body.title.trim() || !body.body.trim()) return toast('제목과 내용을 적어 주세요.');
+  if (publish && !confirm(editing ? '고친 내용으로 게시할까요? 모든 사용자에게 보여요.' : '이 공지를 게시할까요? 모든 사용자에게 바로 보여요.')) return;
+  const btns = $('#nt-form').querySelectorAll('button'); btns.forEach((b) => { b.disabled = true; });
+  try {
+    await api(editing ? `/notices/${encodeURIComponent(editing)}` : '/notices', { method: editing ? 'PUT' : 'POST', body });
+    toast(publish ? '공지를 게시했어요' : '임시 저장했어요 (사용자에게는 안 보여요)');
+    resetForm(); await loadNoticesAdmin();
+  } catch (err) { toast(err.message); } finally { btns.forEach((b) => { b.disabled = false; }); }
+});
+$('#nt-cancel').addEventListener('click', resetForm);
+$('#nt-list').addEventListener('click', async (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const id = b.dataset.edit || b.dataset.hide || b.dataset.show || b.dataset.del;
+  const n = notices.find((x) => x.id === id); if (!n) return;
+  if (b.dataset.edit) {
+    editing = id; nt.title.value = n.title; nt.body.value = n.body; nt.imp.checked = n.important; nt.pin.checked = n.pinned; counts();
+    $('#nt-form').classList.add('editing'); $('#nt-form-title').textContent = '공지 고치기'; $('#nt-cancel').hidden = false;
+    $('#nt-form').scrollIntoView({ behavior: 'smooth', block: 'start' }); nt.title.focus({ preventScroll: true });
+    return;
+  }
+  try {
+    if (b.dataset.del) {
+      if (!confirm(`‘${n.title}’ 공지를 삭제할까요? 되돌릴 수 없어요.`)) return;
+      await api(`/notices/${encodeURIComponent(id)}`, { method: 'DELETE' }); toast('삭제했어요');
+      if (editing === id) resetForm();
+    } else {
+      const show = !!b.dataset.show;
+      if (!confirm(show ? `‘${n.title}’ 공지를 게시할까요?` : `‘${n.title}’ 공지를 내릴까요? 사용자에게 더 이상 보이지 않아요(지우지는 않아요).`)) return;
+      await api(`/notices/${encodeURIComponent(id)}`, { method: 'PUT', body: payload(n, show) }); toast(show ? '게시했어요' : '내렸어요');
+    }
+    await loadNoticesAdmin();
+  } catch (err) { toast(err.message); }
+});
+counts();

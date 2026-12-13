@@ -881,3 +881,26 @@ textarea#d-text { font-size: 18px; line-height: 1.8; }
 .np .np-body.no-img p:first-child::first-letter { float: left; font-family: 'MaruBuri', 'Noto Serif KR', serif; font-weight: 600; font-size: 3.1em; line-height: .95; margin: 4px 8px 0 0; color: #6b3a1c; }
 .np .np-sources .np-pub { font-weight: 600; color: #4a3d33; }
 /* 다시 만들어 보기 (미리보기·비교) */
+/* 공지사항 */
+.home-links { flex-wrap: wrap; row-gap: 6px; }
+@media (max-width: 860px) { .home-links { gap: 6px 22px; } }
+#notice-btn { position: relative; }
+.nt-badge { position: absolute; top: -6px; right: -16px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--pink); color: #2a0d1a; font: 12px/18px var(--font-read); font-weight: 700; text-align: center; text-decoration: none; display: inline-block; }
+.notice-modal { width: min(600px, 100%); }
+.nt-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.nt-item { border: 2px solid var(--border); border-radius: 6px; background: var(--panel-2); }
+.nt-item.unread { border-color: var(--accent); }
+.nt-head { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: baseline; gap: 10px; padding: 11px 14px; cursor: pointer; }
+.nt-head:focus-visible { outline: 2px solid var(--cyan); outline-offset: -2px; }
+.nt-title { flex: 1; min-width: 0; font-size: 16px; line-height: 1.45; }
+.nt-date { flex: 0 0 auto; color: var(--muted); font-size: 13px; margin: 0; }
+.nt-body { padding: 2px 14px 14px; font-size: 15px; line-height: 1.7; overflow-wrap: anywhere; }
+.nt-tag { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 4px; font-size: 12px; line-height: 19px; vertical-align: 1px; background: #4d3d63; color: #e8dcff; }
+.nt-tag.imp { background: var(--pink); color: #2a0d1a; }
+.nt-tag.new { background: var(--accent); color: var(--accent-ink); }
+.nt-empty { margin: 4px 0 8px; }
+.nt-one h3 { margin: 0; font-size: 19px; line-height: 1.45; }
+.nt-one .nt-date { margin: 4px 0 10px; }
+.nt-one .nt-body { padding: 12px 14px; background: var(--panel-2); border-radius: 6px; max-height: 50vh; overflow-y: auto; }
+.nt-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+@media (max-width: 600px) { .nt-head { flex-direction: column; gap: 2px; } .nt-actions .btn { flex: 1; } }

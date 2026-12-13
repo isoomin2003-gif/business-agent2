@@ -22,6 +22,7 @@ import { shopState, loadShopState, setShopState, onShopState, openDisplay, openC
 import { openProfile, openFriends } from './ui/friends.js';
 import { initWhisper, requestWhisper } from './ui/whisper.js';
 import { openForgot, showRecoveryCode, openChangePassword, openRecoveryCodeIssue } from './ui/recovery.js';
+import { openNotices, loadNotices, showImportantNotice } from './ui/notices.js';
 import { iconSvg } from './render/icons.js';
 import { radio } from './audio/radio.js';
 import * as amb from './audio/ambience.js';
@@ -260,6 +261,7 @@ async function boot() {
   $('#friends-hud-btn').addEventListener('click', () => openFriends({ onWhisper: place === 'park' ? null : (f) => requestWhisper(f.userId, f.nickname) }));
   initWhisper({ getMe: () => user?.id });
   $('#account-btn').addEventListener('click', openAccountSettings);
+  $('#notice-btn').addEventListener('click', openNotices);
   $('#login-link').addEventListener('click', () => openLogin());
   $('#signup-link').addEventListener('click', openCreateAccount);
   $('#profile-edit').addEventListener('click', openProfileEdit);
@@ -282,11 +284,13 @@ async function boot() {
       let enter = false;
       try { enter = sessionStorage.getItem('haruEnter') === '1'; sessionStorage.removeItem('haruEnter'); } catch { /* */ }
       checkGifts(); // 접속하지 않은 동안 받은 선물
+      if (!enter) showImportantNotice().catch(() => {}); // 아직 안 읽은 중요 공지 하나
       if (enter) enterGame(); // 로그인 직후: 바로 원래 방으로
       return;
     }
   } catch { /* 첫 방문 */ }
   paintAccount();
+  loadNotices(); // 처음 온 사람도 공지 목록은 볼 수 있음 (읽음 표시는 계정이 생긴 뒤부터)
   try { pendingNick = (await api('/api/nickname/suggest')).nickname; } catch { pendingNick = null; }
   showNick(pendingNick || '새 손님');
 }

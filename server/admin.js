@@ -16,6 +16,7 @@ import { onlineCount, placeBreakdown, dropUserSockets } from './realtime.js';
 import { usage as webUsage, usageHistory, tavilyAccount } from './websearch.js';
 import { openrouterKeyInfo } from './ai.js';
 import { eventsSince } from './ops.js';
+import { noticeAdmin } from './notices.js';
 
 const PAGE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'admin-page');
 const FILES = { '/admin': ['index.html', 'text/html; charset=utf-8'], '/admin/admin.js': ['admin.js', 'text/javascript; charset=utf-8'], '/admin/admin.css': ['admin.css', 'text/css; charset=utf-8'] };
@@ -145,3 +146,6 @@ async function setSuspended(req, res, on) {
 }
 adminApi.post('/users/:id/suspend', wrap((req, res) => setSuspended(req, res, true)));
 adminApi.post('/users/:id/unsuspend', wrap((req, res) => setSuspended(req, res, false)));
+
+// 공지사항 쓰기·고치기·지우기
+adminApi.use(noticeAdmin);
