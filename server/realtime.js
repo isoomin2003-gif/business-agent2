@@ -27,6 +27,24 @@ export function counts() {
   return out;
 }
 
+/** 관리자 페이지: 장소별 접속자 수 (사람 단위 — 같은 계정의 여러 탭은 1명. 입장 전 첫 화면은 home) */
+export function placeBreakdown() {
+  const sets = { home: new Set(), room: new Set(), ...Object.fromEntries(OUTDOOR.map((p) => [p, new Set()])) };
+  if (!io) return Object.fromEntries(Object.keys(sets).map((k) => [k, 0]));
+  for (const [, sk] of io.of('/').sockets) {
+    const where = sk.data.user ? (sets[sk.data.place] ? sk.data.place : 'room') : 'home';
+    sets[where].add(sk.data.presenceKey || sk.id);
+  }
+  return Object.fromEntries(Object.entries(sets).map(([k, v]) => [k, v.size]));
+}
+/** 이용 정지: 그 계정의 실시간 연결을 모두 끊음 */
+export function dropUserSockets(userId) {
+  if (!io) return 0;
+  let n = 0;
+  for (const [, sk] of io.of('/').sockets) if (sk.data.user?.id === userId) { sk.disconnect(true); n++; }
+  return n;
+}
+
 export function isUserIn(userId, place) {
   return [...(places[place]?.players.values() || [])].some((p) => p.userId === userId);
 }

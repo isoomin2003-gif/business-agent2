@@ -9,6 +9,7 @@
 //  결과: { v: 6, kind, url, page, caption, artist, artistUrl, license, licenseUrl, source, scene }
 //      | { v: 6, none: true, scene } (찾아봤지만 없음) | null (연결 실패: 다음에 다시)
 import { askJson, line } from './ai.js';
+import { noteEvent } from './ops.js';
 
 const COMMONS = process.env.WIKI_API_COMMONS || 'https://commons.wikimedia.org/w/api.php';
 const OPENVERSE = (process.env.OPENVERSE_BASE_URL || 'https://api.openverse.org/v1').replace(/\/$/, '');
@@ -136,7 +137,7 @@ export async function findImage(req) {
   const order = req?.kind === 'illustration' ? ['illustration', 'photo'] : ['photo', 'illustration'];
   let offline = false;
   for (const kind of order) {
-    const r = await findKind(kind, scene, topic, tries).catch((e) => { console.warn('[news] image search failed:', e.message); return null; });
+    const r = await findKind(kind, scene, topic, tries).catch((e) => { console.warn('[news] image search failed:', e.message); noteEvent('image', /HTTP \d+/.test(e.message) ? e.message.replace(/\s+/g, '_') : e.name === 'AbortError' ? 'timeout' : 'error'); return null; });
     if (r && r !== 'none') return r;
     if (r === null) offline = true;
   }

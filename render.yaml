@@ -25,6 +25,8 @@ services:
         sync: false
       - key: ADMIN_KEY
         generateValue: true
+      - key: ADMIN_USER_IDS # 관리자 페이지(/admin)를 쓸 정식 계정의 고유 ID
+        sync: false
       - key: PUBLIC_URL
         sync: false
       - key: DATABASE_URL

@@ -20,6 +20,8 @@ export const config = {
   dataDir: path.resolve(ROOT, process.env.DATA_DIR || 'data'),
   publicUrl: process.env.PUBLIC_URL || '',
   adminKey: process.env.ADMIN_KEY || '',
+  // 관리자 페이지(/admin)를 쓸 수 있는 정식 계정의 고유 ID (쉼표로 여러 개)
+  adminUserIds: String(process.env.ADMIN_USER_IDS || '').split(',').map((s) => s.trim()).filter(Boolean),
   maxVideoMb: num(process.env.MAX_VIDEO_MB, 80),
   openrouter: {
     apiKey: process.env.OPENROUTER_API_KEY || '',

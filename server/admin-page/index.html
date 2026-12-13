@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>하루 한 장 · 관리자</title>
+  <link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+  <header class="top">
+    <h1>하루 한 장 <span>관리자</span></h1>
+    <nav aria-label="섹션">
+      <a href="#usage">이용 현황</a><a href="#services">API·신문</a><a href="#members">회원 관리</a>
+    </nav>
+    <div class="top-r"><span id="updated" class="muted"></span><button type="button" id="refresh">새로고침</button></div>
+  </header>
+  <main>
+    <p class="privacy">이 페이지에는 숫자 집계와 회원의 닉네임·가입일·최근 접속일만 보여요. 일기·사진·영상·귓속말·AI 대화·신문 내용은 관리자도 열 수 없어요.</p>
+
+    <section id="usage" aria-labelledby="h-usage">
+      <h2 id="h-usage">서비스 이용 현황</h2>
+      <div class="cards" id="usage-cards"><p class="muted">불러오는 중…</p></div>
+      <h3>지금 장소별 접속자</h3>
+      <table class="grid" id="places"><tbody><tr><td class="muted">불러오는 중…</td></tr></tbody></table>
+    </section>
+
+    <section id="services" aria-labelledby="h-services">
+      <h2 id="h-services">API 및 신문 관리</h2>
+      <div class="cols">
+        <article class="box" id="tavily"><h3>Tavily 웹 검색</h3><p class="muted">불러오는 중…</p></article>
+        <article class="box" id="openrouter"><h3>OpenRouter (AI)</h3><p class="muted">불러오는 중…</p></article>
+        <article class="box" id="news"><h3>주간 신문</h3><p class="muted">불러오는 중…</p></article>
+      </div>
+      <h3>최근 14일 오류 (하루별)</h3>
+      <div class="scroll"><table class="grid" id="daily"></table></div>
+      <h3>최근 30일 API 오류 종류</h3>
+      <div class="scroll"><table class="grid" id="errors"></table></div>
+    </section>
+
+    <section id="members" aria-labelledby="h-members">
+      <h2 id="h-members">회원 관리</h2>
+      <form id="search" class="search" role="search">
+        <label for="q">닉네임 검색</label>
+        <input id="q" name="q" maxlength="40" placeholder="닉네임 일부 (비우면 최근 접속순)" autocomplete="off">
+        <button type="submit">검색</button>
+      </form>
+      <p class="muted" id="result-info"></p>
+      <div class="scroll"><table class="grid" id="users"></table></div>
+    </section>
+  </main>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+  <script type="module" src="/admin/admin.js"></script>
+</body>
+</html>

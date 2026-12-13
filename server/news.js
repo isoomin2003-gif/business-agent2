@@ -19,6 +19,7 @@ import { askJson, line } from './ai.js';
 import { now, weekStartOf, issueDateOf, publishAtOf, weekEndOf } from './kst.js';
 import { webSearch, usage as webUsage, siteOf } from './websearch.js';
 import { findImage } from './newsimage.js';
+import { noteEvent } from './ops.js';
 
 const WIKI = {
   ko: (process.env.WIKI_API_KO || 'https://ko.wikipedia.org/w/api.php'),
@@ -250,7 +251,8 @@ async function buildIssue(user, weekStart) {
   const db = getDb();
   const turns = await db.all("SELECT day, question, answer FROM chat_turns WHERE user_id = ? AND week_start = ? AND status = 'answered' ORDER BY day, seq", [user.id, weekStart]);
   const d = await draftIssue(turns, user.nickname);
-  if (d.status === 'retry') return 'retry';
+  if (d.status === 'retry') { noteEvent('news', 'retry'); return 'retry'; }
+  noteEvent('news', d.status);
   await db.run(`INSERT INTO newspapers (id, user_id, week_start, issue_date, publish_at, status, skip_reason, title, summary, body, reason, question, sources, image, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`, [crypto.randomUUID(), user.id, weekStart, issueDateOf(weekStart), new Date(publishAtOf(weekStart)).toISOString(),
     d.status, d.skip_reason || null, d.title || null, d.summary || null, d.body || null, d.reason || null, d.question || null, d.sources ? JSON.stringify(d.sources) : null, d.image ? JSON.stringify(d.image) : null, nowIso()]); // {v:2,none:true} = 찾아봤지만 맞는 사진 없음, null = 다음에 다시
@@ -276,7 +278,7 @@ async function ensure(userId, weekStart) {
     const user = await getDb().get('SELECT id, nickname FROM users WHERE id = ?', [userId]);
     if (!user) return 'skipped';
     return buildIssue(user, weekStart);
-  })().catch((e) => { console.error('[news] build failed:', e.message); return 'retry'; }).finally(() => running.delete(key));
+  })().catch((e) => { console.error('[news] build failed:', e.message); noteEvent('news', 'error'); return 'retry'; }).finally(() => running.delete(key));
   running.set(key, job);
   return job;
 }

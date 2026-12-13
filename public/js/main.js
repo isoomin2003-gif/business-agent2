@@ -271,7 +271,8 @@ async function boot() {
   // 느린 연결에서도 바로 누를 수 있도록 이전 세션 확인보다 먼저 연결
   $('#start-btn').addEventListener('click', start);
   try {
-    const { user: u } = await api('/api/me');
+    const { user: u, suspended } = await api('/api/me');
+    if (suspended) nickMsg('이용이 정지된 계정이에요. 운영자에게 문의해 주세요.');
     if (u) {
       user = user || u; showNick(u.nickname); paintAccount(); paintMini($('#av-mini'), user.avatar); drawLanding();
       refreshRoomBooks(); // 이미 쓴 기록을 첫 화면 그림의 책장에도 바로

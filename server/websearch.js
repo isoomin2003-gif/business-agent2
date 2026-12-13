@@ -10,6 +10,7 @@
 //    (Tavily 무료 요금제는 매달 1,000 크레딧, 기본 검색 1회 = 1 크레딧. 종량제(Pay-as-you-go)를 켜지 않으면 결제되지 않음)
 import { getDb, nowIso } from './db.js';
 import { now, kstDate } from './kst.js';
+import { noteEvent } from './ops.js';
 
 const TAVILY_URL = (process.env.TAVILY_API_URL || 'https://api.tavily.com').replace(/\/$/, '');
 const MONTHLY_LIMIT = Math.max(0, Number(process.env.WEB_SEARCH_MONTHLY_LIMIT ?? 900));
@@ -85,6 +86,7 @@ export async function webSearch(query, opts = {}) {
   await count(name); // 보내기 전에 셈 (실패해도 크레딧이 쓰였을 수 있으므로)
   const r = await PROVIDERS[name].search(clean(query, 120), opts);
   if (!r.ok) {
+    noteEvent('websearch', `${name}_${r.reason}${r.status && r.reason === 'error' ? `_${r.status}` : ''}`);
     if (r.reason === 'quota') { await count(name, true); console.warn('[websearch] 무료 사용량 소진 — 이번 달은 위키백과 검색으로 대체'); }
     else console.warn(`[websearch] ${name} 검색 실패: ${r.reason} ${r.status || ''}`);
     return r;
@@ -92,4 +94,29 @@ export async function webSearch(query, opts = {}) {
   const seen = new Set();
   const results = r.results.filter((x) => /^https?:\/\//.test(x.url) && !lowTrust(x.url) && x.text.length >= 200 && !seen.has(x.url) && seen.add(x.url));
   return { ok: true, results, raw: r.results.length, credits: r.credits ?? 1 };
+}
+
+// ── 관리자 페이지용 ──
+/** 달별 사용량 기록 (이 서버가 보낸 검색 수) */
+export async function usageHistory() {
+  const rows = await getDb().all('SELECT month, provider, calls, exhausted FROM search_usage ORDER BY month DESC LIMIT 24', []);
+  return rows.map((r) => ({ month: r.month, provider: r.provider, calls: Number(r.calls), exhausted: !!Number(r.exhausted) }));
+}
+/** Tavily 계정의 실제 사용량 (GET /usage — 크레딧을 쓰지 않는 조회). 10분 캐시, 실패하면 null */
+let acct = { at: 0, value: null };
+export async function tavilyAccount() {
+  const key = PROVIDERS.tavily.key();
+  if (!key) return { ok: false, reason: 'no_key' };
+  if (Date.now() - acct.at < 10 * 60_000 && acct.value) return acct.value;
+  const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    const r = await fetch(`${TAVILY_URL}/usage`, { headers: { Authorization: `Bearer ${key}` }, signal: ctrl.signal });
+    if (!r.ok) return { ok: false, reason: `http_${r.status}` };
+    const j = await r.json();
+    const n = (v) => (v == null || v === '' || Number.isNaN(Number(v)) ? null : Number(v));
+    const value = { ok: true, plan: j.account?.current_plan ? String(j.account.current_plan).slice(0, 40) : null,
+      keyUsage: n(j.key?.usage), keyLimit: n(j.key?.limit), planUsage: n(j.account?.plan_usage), planLimit: n(j.account?.plan_limit), payg: n(j.account?.paygo_usage), paygLimit: n(j.account?.paygo_limit) };
+    acct = { at: Date.now(), value };
+    return value;
+  } catch (e) { return { ok: false, reason: e.name === 'AbortError' ? 'timeout' : 'network' }; } finally { clearTimeout(timer); }
 }

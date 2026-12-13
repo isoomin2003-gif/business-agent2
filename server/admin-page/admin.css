@@ -1,0 +1,39 @@
+:root { --bg: #f6f5f2; --card: #fff; --ink: #1d1b22; --muted: #6b6772; --line: #dedad3; --accent: #5a3fa0; --ok: #1f7a46; --warn: #a35a00; --bad: #b3261e; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+.top { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 10px 20px; background: #24202c; color: #fff; }
+.top h1 { margin: 0; font-size: 18px; } .top h1 span { font-weight: 400; opacity: .75; }
+.top nav { display: flex; gap: 14px; } .top nav a { color: #d9ccff; text-decoration: none; } .top nav a:hover { text-decoration: underline; }
+.top-r { margin-left: auto; display: flex; align-items: center; gap: 10px; } .top .muted { color: #bdb6c8; font-size: 13px; }
+main { max-width: 1120px; margin: 0 auto; padding: 8px 16px 48px; }
+h2 { font-size: 20px; margin: 30px 0 10px; padding-bottom: 6px; border-bottom: 2px solid var(--line); scroll-margin-top: 64px; }
+h3 { font-size: 15px; margin: 18px 0 8px; }
+.muted { color: var(--muted); }
+.privacy { margin: 14px 0 0; padding: 10px 14px; background: #eef3ec; border-left: 4px solid var(--ok); border-radius: 4px; font-size: 14px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 10px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+.card b { display: block; font-size: 26px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.card span { color: var(--muted); font-size: 13px; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.box { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 4px 16px 12px; }
+.box dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
+.box dt { color: var(--muted); } .box dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.bar { height: 8px; background: #ebe7f3; border-radius: 4px; overflow: hidden; margin: 8px 0 4px; } .bar i { display: block; height: 100%; background: var(--accent); }
+.bar.warn i { background: var(--warn); } .bar.bad i { background: var(--bad); }
+.note { font-size: 12.5px; color: var(--muted); margin: 8px 0 0; }
+.scroll { overflow-x: auto; }
+table.grid { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 8px; font-size: 14px; }
+.grid th, .grid td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.grid th { background: #f0eef3; font-weight: 600; } .grid td.n, .grid th.n { text-align: right; font-variant-numeric: tabular-nums; }
+.grid tr:last-child td { border-bottom: 0; }
+.tag { display: inline-block; padding: 0 7px; border-radius: 10px; font-size: 12px; background: #ece9f2; }
+.tag.member { background: #e5defa; color: #3e2a7a; } .tag.off { background: #fbe3e1; color: var(--bad); } .tag.admin { background: #ddeedd; color: var(--ok); }
+.zero { color: #b4afba; }
+.search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+.search input { flex: 1 1 240px; padding: 8px 10px; font: inherit; border: 1px solid var(--line); border-radius: 6px; }
+button { white-space: nowrap; font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid #b9b3c4; background: #fff; cursor: pointer; }
+button:hover { background: #f3f0f8; } button[disabled] { opacity: .5; cursor: default; }
+.top button { background: #3a3446; color: #fff; border-color: #574f66; }
+button.danger { border-color: #e0a7a2; color: var(--bad); } button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+#toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: #24202c; color: #fff; padding: 9px 16px; border-radius: 8px; font-size: 14px; }
+@media (max-width: 600px) { .top { padding: 8px 12px; gap: 6px 14px; } .top h1 { font-size: 16px; } .top-r { margin-left: 0; width: 100%; justify-content: space-between; } .top .muted { font-size: 11.5px; } main { padding: 4px 12px 40px; } .card b { font-size: 22px; } }

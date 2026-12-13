@@ -5,6 +5,7 @@ import { getDb, nowIso } from './db.js';
 import { config } from './config.js';
 
 export const COOKIE = 'haru_guest';
+export const SUSPENDED_MSG = '이용이 정지된 계정이에요. 운영자에게 문의해 주세요.';
 const COOKIE_MAX_AGE = 1000 * 60 * 60 * 24 * 180; // 180일
 
 const ADJ = ['졸린', '느긋한', '반짝이는', '조용한', '포근한', '수줍은', '용감한', '말랑한', '다정한', '엉뚱한', '산책하는', '꿈꾸는'];
@@ -58,10 +59,28 @@ export async function saveAvatar(userId, avatar) {
   await getDb().run('UPDATE users SET avatar = ? WHERE id = ?', [JSON.stringify(avatar), userId]);
 }
 
-export async function userFromToken(token) {
-  if (!token || typeof token !== 'string' || token.length > 100) return null;
-  return toUser(await getDb().get('SELECT u.id, u.nickname, u.color, u.account_key, u.avatar FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?', [hashToken(token)]));
+/** 세션 → { user, suspended }. 이용 정지된 계정은 user 없이 suspended: true (모든 기능에서 로그아웃 상태처럼) */
+export async function sessionState(token) {
+  if (!token || typeof token !== 'string' || token.length > 100) return { user: null, suspended: false };
+  const row = await getDb().get('SELECT u.id, u.nickname, u.color, u.account_key, u.avatar, u.suspended_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?', [hashToken(token)]);
+  if (!row) return { user: null, suspended: false };
+  if (row.suspended_at) return { user: null, suspended: true };
+  touch(row.id);
+  return { user: toUser(row), suspended: false };
 }
+export async function userFromToken(token) { return (await sessionState(token)).user; }
+
+// 최근 접속 시각 (관리자 페이지의 '오늘 방문'·'최근 접속일'): 같은 계정은 5분에 한 번만 기록
+const touched = new Map();
+function touch(userId) {
+  const t = Date.now();
+  if (t - (touched.get(userId) || 0) < 5 * 60_000) return;
+  touched.set(userId, t);
+  if (touched.size > 50_000) touched.clear();
+  getDb().run('UPDATE users SET last_seen_at = ? WHERE id = ?', [nowIso(), userId]).catch(() => {});
+}
+/** 관리자 페이지 쪽에서 정지·해제 뒤 바로 다시 기록되도록 */
+export const forgetTouch = (userId) => touched.delete(userId);
 
 // ── 정식 계정 (닉네임 + 비밀번호) ──
 /** 정식 닉네임 비교용 값: 유니코드 정규화 + 소문자 + 공백 정리 ('Haru'와 'haru'는 같은 이름) */
@@ -112,13 +131,14 @@ export async function registerAccount(userId, nickname, password) {
 
 /** 닉네임과 비밀번호가 모두 맞을 때만 새 세션. 틀리면 어느 쪽이 틀렸는지 알려 주지 않음 */
 export async function loginAccount(nickname, password) {
-  const row = await getDb().get('SELECT id, nickname, color, account_key, password_hash, avatar FROM users WHERE account_key = ?', [accountKey(nickname)]);
+  const row = await getDb().get('SELECT id, nickname, color, account_key, password_hash, avatar, suspended_at FROM users WHERE account_key = ?', [accountKey(nickname)]);
   if (!row) {
     dummyHash ||= await hashPassword('timing-equalizer');
     await verifyPassword(password, dummyHash);
     return null;
   }
   if (!(await verifyPassword(password, row.password_hash))) return null;
+  if (row.suspended_at) return { suspended: true }; // 비밀번호가 맞을 때만 정지 사실을 알림
   return { token: await createSession(row.id), user: toUser(row) };
 }
 
@@ -154,7 +174,8 @@ export function setGuestCookie(res, token) {
 
 /** 쿠키의 게스트 토큰으로 사용자를 찾고, 없으면 401 */
 export const requireUser = wrap(async (req, res, next) => {
-  const user = await userFromToken(req.cookies?.[COOKIE]);
+  const { user, suspended } = await sessionState(req.cookies?.[COOKIE]);
+  if (suspended) return res.status(403).json({ error: 'suspended', message: SUSPENDED_MSG });
   if (!user) return res.status(401).json({ error: 'no_session', message: '게스트 세션이 없어요. 처음 화면에서 바로 시작하기를 눌러 주세요.' });
   req.user = user;
   next();

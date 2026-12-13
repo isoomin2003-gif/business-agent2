@@ -4,7 +4,7 @@ import cookieParser from 'cookie-parser';
 import { config, PATHS } from './config.js';
 import { initDb, getDb } from './db.js';
 import { initStorage } from './storage.js';
-import { createGuest, setGuestCookie, clearSessionCookie, userFromToken, COOKIE, requireAdmin, wrap, cleanNickname, randomNickname, renameUser, requireUser, registerAccount, loginAccount, endSession, checkPassword, accountKey, saveAvatar, parseAvatar } from './auth.js';
+import { createGuest, setGuestCookie, clearSessionCookie, userFromToken, sessionState, SUSPENDED_MSG, COOKIE, requireAdmin, wrap, cleanNickname, randomNickname, renameUser, requireUser, registerAccount, loginAccount, endSession, checkPassword, accountKey, saveAvatar, parseAvatar } from './auth.js';
 import { validAvatar } from '../public/js/shared/avatar.js';
 import { diaryRouter, SAMPLE_VIDEOS } from './diary.js';
 import { memoryRouter } from './memory.js';
@@ -16,6 +16,7 @@ import { recoveryRouter, issueRecoveryCode } from './recovery.js';
 import { skyRouter, startSkyPrefetch } from './sky.js';
 import { newsRouter, startNewsScheduler, catchUp } from './news.js';
 import { setNow, resetClock, now as clockNow } from './kst.js';
+import { adminApi, adminPages } from './admin.js';
 import { endWhispersOf, setupRealtime, counts, onlineCount, fireStar, getRadio, renameLive, setAvatarLive, dropSessionSockets } from './realtime.js';
 import { TRACKS } from './tracks.js';
 import { loadLibrary, addedTracks, getTrack } from './library.js';
@@ -43,7 +44,8 @@ app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); next
 
 // ── 게스트 입장 ──
 app.get('/api/me', wrap(async (req, res) => {
-  res.json({ user: await userFromToken(req.cookies[COOKIE]) });
+  const st = await sessionState(req.cookies[COOKIE]);
+  res.json(st.suspended ? { user: null, suspended: true } : { user: st.user });
 }));
 
 // 처음 온 사람에게 보여 줄 추천 닉네임 (계정은 '바로 시작하기'를 누를 때 만듦)
@@ -118,6 +120,7 @@ app.post('/api/account/login', express.json(), wrap(async (req, res) => {
     return res.status(401).json({ error: 'bad_login', message: '닉네임 또는 비밀번호가 맞지 않아요.' });
   }
   keys.forEach((k) => loginFails.delete(k));
+  if (r.suspended) return res.status(403).json({ error: 'suspended', message: SUSPENDED_MSG });
   const prev = req.cookies[COOKIE];
   if (prev) dropSessionSockets(prev); // 이 브라우저에서 쓰던 이전 세션의 실시간 연결을 끊음
   setGuestCookie(res, r.token);
@@ -196,6 +199,9 @@ app.use('/api', shopRouter);
 app.use('/api', friendsRouter);
 app.use('/api', recoveryRouter);
 app.use('/api', skyRouter);
+// ── 관리자 페이지(/admin): ADMIN_USER_IDS의 정식 계정만, 아니면 없는 주소처럼 404 ──
+app.use('/api/manage', express.json(), adminApi);
+app.use(adminPages);
 // ── 발표 시연용 (ADMIN_KEY 필요) ──
 app.post('/api/admin/star', requireAdmin, express.json(), (req, res) => {
   const place = req.body?.place;
