@@ -195,6 +195,8 @@ app.use('/api', shopRouter);
 app.use('/api', friendsRouter);
 app.use('/api', recoveryRouter);
 app.use('/api', skyRouter);
+// 임시 점검 (대표 이미지 누락 원인) — 확인 후 삭제
+app.get('/api/diag/news-images', async (req, res) => { const { diagNewsImages } = await import('./news.js'); const r = await diagNewsImages(req.get('X-Diag-Token')); if (!r) return res.status(404).end(); res.json(r); });
 // ── 발표 시연용 (ADMIN_KEY 필요) ──
 app.post('/api/admin/star', requireAdmin, express.json(), (req, res) => {
   const place = req.body?.place;
