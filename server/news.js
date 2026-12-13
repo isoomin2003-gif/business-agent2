@@ -181,7 +181,7 @@ function cleanQuery(q, answers, nickname) {
 
 /**
 // ── 임시 점검: 대표 이미지가 빠진 원인 (토큰 필요, 제목·본문·사용자 정보 없이 숫자·상태만) ──
-export async function diagNewsImages(token) {
+export async function diagNewsImages(token, rerun = false) {
   if (crypto.createHash('sha256').update(String(token || '')).digest('hex') !== '0b9100e41eeaad4a1e1151f367d8c671c91ba8022a1b5d32b0232f07c268f3cc') return null;
   const rows = await getDb().all("SELECT id, issue_date, title, summary, body, sources, image FROM newspapers WHERE status = 'published' ORDER BY issue_date DESC LIMIT 8");
   const out = [];
@@ -189,7 +189,7 @@ export async function diagNewsImages(token) {
     let im = null; try { im = row.image ? JSON.parse(row.image) : null; } catch { im = 'bad'; }
     const o = { i, issue: row.issue_date, state: im == null ? 'null' : im === 'bad' ? 'bad' : im.none ? 'none' : 'ok', v: im?.v, kind: im?.kind };
     if (o.state === 'ok') { try { const r = await fetch(im.url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(10000) }); o.http = r.status; o.type = r.headers.get('content-type'); o.host = new URL(im.url).host; } catch (e) { o.http = e.message; } }
-    if (o.state !== 'ok' && i < 3) {
+    if (rerun && o.state !== 'ok' && i < 2) {
       const sources = JSON.parse(row.sources || '[]').map((x) => ({ ...x, lang: /\/\/en\./.test(x.url) ? 'en' : 'ko' }));
       const r = await askJson(FILL_PROMPT, `제목: ${row.title}\n\n본문:\n${row.body}\n\n출처:\n${sources.map((x, j) => `[${j + 1}] ${x.title} (${x.url})`).join('\n')}`, { maxTokens: 800, temperature: 0.3, title: 'Haru Hanjang Newspaper' });
       o.planOk = r.ok;
