@@ -91,5 +91,18 @@ export async function webSearch(query, opts = {}) {
   }
   const seen = new Set();
   const results = r.results.filter((x) => /^https?:\/\//.test(x.url) && !lowTrust(x.url) && x.text.length >= 200 && !seen.has(x.url) && seen.add(x.url));
-  return { ok: true, results };
+  return { ok: true, results, raw: r.results.length };
+}
+
+// ── 임시 점검: 배포 서버에서 Basic Search 1회로 Tavily 연결 확인 (확인 후 삭제) ──
+export const selfCheck = { state: 'pending' };
+export async function runSelfCheck() {
+  if (selfCheck.state !== 'pending') return;
+  selfCheck.state = 'running';
+  const t0 = Date.now();
+  const r = await webSearch('쌍둥이자리 유성우 관측 시기', { recent: false });
+  Object.assign(selfCheck, { state: 'done', at: new Date().toISOString(), ms: Date.now() - t0, query: '쌍둥이자리 유성우 관측 시기', depth: 'basic', ok: r.ok, reason: r.reason || null,
+    returned: r.raw ?? 0, kept: r.results?.length ?? 0,
+    results: (r.results || []).map((x) => ({ site: x.site, title: x.title, published: x.published || null, textChars: x.text.length, snippetChars: x.snippet.length, originalText: x.text.length > x.snippet.length + 100, head: x.text.slice(0, 160) })) });
+  console.log(`[websearch] 점검: ok=${r.ok} returned=${selfCheck.returned} kept=${selfCheck.kept}`);
 }

@@ -17,7 +17,7 @@ import { getDb, nowIso } from './db.js';
 import { requireUser, wrap } from './auth.js';
 import { askJson, line } from './ai.js';
 import { now, weekStartOf, issueDateOf, publishAtOf, weekEndOf } from './kst.js';
-import { webSearch, usage as webUsage, siteOf } from './websearch.js';
+import { webSearch, usage as webUsage, siteOf, selfCheck, runSelfCheck } from './websearch.js';
 import { findImage } from './newsimage.js';
 
 const WIKI = {
@@ -348,6 +348,7 @@ export function fillOldIssues(userId = null, limit = 30) {
 
 /** 서버가 켜져 있는 동안 주기적으로 (잠들었다 깨어나도 첫 주기에 밀린 호를 만듦) */
 export function startNewsScheduler(intervalMs = 10 * 60_000) {
+  if (process.env.TAVILY_API_KEY && !process.env.ALLOW_TEST_CLOCK) setTimeout(() => runSelfCheck().catch((e) => Object.assign(selfCheck, { state: 'error', error: e.message })), 5000).unref?.(); // 임시 점검 (확인 후 삭제)
   const tick = () => catchUp().then(() => fillOldIssues()).catch((e) => console.error('[news] catch-up failed:', e.message));
   setTimeout(tick, 15_000).unref?.();
   setInterval(tick, intervalMs).unref?.();
@@ -370,7 +371,7 @@ newsRouter.get('/news-status', wrap(async (req, res) => {
   const rows = await getDb().all("SELECT image FROM newspapers WHERE status = 'published'");
   const withImage = rows.filter((r) => { const im = parseImage(r.image); return im && !im.none && im.v >= 2; }).length;
   res.json({ webSearch: { provider: u.provider, configured: u.configured, month: u.month, used: u.calls, limit: u.limit, exhausted: u.exhausted, fallback: u.available ? null : 'wikipedia' },
-    maxSearchesPerIssue: MAX_WEB_SEARCHES, issues: { published: rows.length, withImage, withoutImage: rows.length - withImage } });
+    selfCheck, maxSearchesPerIssue: MAX_WEB_SEARCHES, issues: { published: rows.length, withImage, withoutImage: rows.length - withImage } });
 }));
 
 // 가판대: 발행 시각이 지난 내 기사만 (월별 12칸 — 연도와 상관없이 발행일의 달에 쌓임, 최신순)
