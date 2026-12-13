@@ -35,5 +35,7 @@ services:
         sync: false
       - key: KASI_SERVICE_KEY
         sync: false
+      - key: TAVILY_API_KEY
+        sync: false
       - key: MAX_VIDEO_MB
         value: "50"

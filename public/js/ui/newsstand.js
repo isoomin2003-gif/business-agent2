@@ -80,7 +80,7 @@ export async function openNewsstand({ onUnread } = {}) {
       const link = (href, text) => (href ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>` : esc(text));
       const img = im?.url ? `<figure class="np-figure${im.kind === 'illustration' ? ' illust' : ''}">
           <div class="np-photo"><img src="${esc(im.url)}" alt="${esc(im.caption || '')}" loading="lazy" referrerpolicy="no-referrer"></div>
-          <figcaption>${im.caption ? `<span class="np-cap">${esc(im.caption)}</span>` : ''}<small>${im.kind === 'illustration' ? '그림' : '사진'} ${link(im.artistUrl || im.page, who)} · ${link(im.licenseUrl, im.license || '라이선스')} · ${link(im.page, '원본')}</small></figcaption>
+          <figcaption>${im.caption ? `<span class="np-cap">${esc(im.caption)}</span>` : ''}<small>${im.kind === 'illustration' ? '그림' : '사진'} ${link(im.artistUrl || im.page, who)} · ${link(im.licenseUrl, im.license || '라이선스')} · ${link(im.page, '원본')}${im.source && /Openverse/.test(im.source) ? ` · ${esc(im.source)}` : ''}</small></figcaption>
         </figure>` : '';
       m.body.innerHTML = `<article class="np" aria-label="${esc(a.title)}">
         <div class="np-top">${back}<span class="np-pos">${month}월호 · ${idx + 1} / ${list.length}</span></div>
@@ -89,9 +89,9 @@ export async function openNewsstand({ onUnread } = {}) {
         <h3 class="np-title">${esc(a.title)}</h3>
         ${a.summary ? `<p class="np-summary">${esc(a.summary)}</p>` : ''}
         ${img}
-        <div class="np-body">${paragraphs(a.body)}</div>
+        <div class="np-body${img ? '' : ' no-img'}">${paragraphs(a.body)}</div>
         ${a.reason ? `<aside class="np-memo"><b>✎ 이번 주에 이 주제를 고른 이유</b><p>${esc(a.reason)}</p></aside>` : ''}
-        ${a.sources?.length ? `<section class="np-sources"><b>기사 원문</b><ol>${a.sources.map((s) => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title || s.url)}</a> <small>${esc(host(s.url))}</small></li>`).join('')}</ol></section>` : ''}
+        ${a.sources?.length ? `<section class="np-sources"><b>출처</b><ol>${a.sources.map((s) => `<li><span class="np-pub">${esc(s.publisher || host(s.url))}</span> · <a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title || s.url)}</a>${s.date ? ` · <time datetime="${esc(s.date)}">${esc(dot(s.date))}</time>` : ''}</li>`).join('')}</ol></section>` : ''}
         <nav class="np-nav" aria-label="호 넘기기">
           <button class="btn" data-a="older" ${older ? '' : 'disabled'}><span>◀ 지난 호</span><small>${older ? dot(older.issueDate) : '없음'}</small></button>
           <span class="np-now">${dot(a.issueDate)}</span>

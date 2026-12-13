@@ -26,9 +26,11 @@ const FILES = {
 
 export function startMockWiki(port = 0) {
   const queries = [];
+  let base = '';
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
     const p = u.searchParams;
+    if (u.pathname.startsWith('/img/')) { res.writeHead(200, { 'Content-Type': 'image/jpeg' }); return res.end(Buffer.alloc(1024)); }
     res.writeHead(200, { 'Content-Type': 'application/json' });
     if (p.get('list') === 'search') {
       const q = p.get('srsearch') || '';
@@ -46,7 +48,7 @@ export function startMockWiki(port = 0) {
     if (p.get('generator') === 'search') { // 위키미디어 공용 사진 검색 (대표 사진)
       const q = p.get('gsrsearch') || ''; queries.push(`commons:${q}`);
       const mk = (title, w, h, mime, license, desc, artist = 'Photo Maker', cats = '') => ({ title, imageinfo: [{
-        thumburl: `https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/${encodeURIComponent(title.slice(5))}/1280px-x.jpg`, descriptionurl: `https://commons.wikimedia.org/wiki/${encodeURIComponent(title)}`,
+        thumburl: `${base}/img/${encodeURIComponent(title.slice(5))}`, descriptionurl: `https://commons.wikimedia.org/wiki/${encodeURIComponent(title)}`,
         width: w, height: h, mime, extmetadata: { LicenseShortName: { value: license }, LicenseUrl: { value: 'https://creativecommons.org/licenses/by-sa/4.0' }, ImageDescription: { value: desc }, Artist: { value: `<a href="//commons.wikimedia.org/wiki/User:${artist}">${artist}</a>` }, Categories: { value: cats } } }] });
       let pages = [];
       if (/dusk|night|lake|city/i.test(q)) pages = [
@@ -74,5 +76,5 @@ export function startMockWiki(port = 0) {
     }
     res.end('{}');
   });
-  return new Promise((r) => server.listen(port, '127.0.0.1', () => r({ url: `http://127.0.0.1:${server.address().port}/w/api.php`, queries, close: () => server.close() })));
+  return new Promise((r) => server.listen(port, '127.0.0.1', () => { base = `http://127.0.0.1:${server.address().port}`; r({ url: `http://127.0.0.1:${server.address().port}/w/api.php`, queries, close: () => server.close() }); }));
 }

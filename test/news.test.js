@@ -7,25 +7,29 @@ import os from 'node:os';
 import path from 'node:path';
 import { startMockOpenRouter } from './mock-openrouter.js';
 import { startMockWiki } from './mock-wiki.js';
+import { startMockTavily } from './mock-tavily.js';
+import { startMockOpenverse } from './mock-openverse.js';
 import { weekStartOf, issueDateOf, publishAtOf, kstDate } from '../server/kst.js';
 
 const PORT = 4500 + Math.floor(Math.random() * 90);
 const BASE = `http://127.0.0.1:${PORT}`;
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'haru-news-'));
 const orLog = path.join(dataDir, 'or.log');
-let proc, orr, wiki;
+let proc, orr, wiki, tav, ov;
 
 before(async () => {
   orr = await startMockOpenRouter(0, orLog);
   wiki = await startMockWiki();
+  tav = await startMockTavily();
+  ov = await startMockOpenverse();
   proc = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', 'server/index.js'], {
-    env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, ADMIN_KEY: '', DATABASE_URL: '', SUPABASE_URL: '', OPENROUTER_API_KEY: 'k', OPENROUTER_BASE_URL: `${orr.url}/api/v1`, WIKI_API_KO: wiki.url, WIKI_API_EN: wiki.url, WIKI_API_COMMONS: wiki.url, ALLOW_TEST_CLOCK: '1' },
+    env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, ADMIN_KEY: '', DATABASE_URL: '', SUPABASE_URL: '', OPENROUTER_API_KEY: 'k', OPENROUTER_BASE_URL: `${orr.url}/api/v1`, WIKI_API_KO: wiki.url, WIKI_API_EN: wiki.url, WIKI_API_COMMONS: wiki.url, TAVILY_API_URL: tav.url, TAVILY_API_KEY: 'tvly-test', WEB_SEARCH_PROVIDER: 'tavily', OPENVERSE_BASE_URL: ov.url, ALLOW_TEST_CLOCK: '1' },
     stdio: ['ignore', 'ignore', 'inherit'],
   });
   for (let i = 0; i < 80; i++) { try { if ((await fetch(`${BASE}/healthz`)).ok) return; } catch { /* */ } await new Promise((r) => setTimeout(r, 100)); }
   throw new Error('server did not start');
 });
-after(() => { proc?.kill(); orr?.close(); wiki?.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
+after(() => { proc?.kill(); orr?.close(); wiki?.close(); tav?.close(); ov?.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
 
 const clock = (at) => fetch(`${BASE}/api/test/clock`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ at }) });
 async function guest(nickname) {
@@ -109,7 +113,7 @@ test('발행: 일요일 17:59에는 안 보이고 18:00부터 보임, 출처·�
   assert.ok(art.body.split('\n\n').length >= 2);
   assert.match(art.reason, /월요일/); // 11/23(월) 대화
   // 대표 사진: 본문 장면으로 검색 → 이모지·세로·저해상도·공정 이용·관련 없는 사진은 빼고 장면과 맞는 사진, 캡션은 그 사진에 보이는 것
-  assert.equal(art.image.v, 5);
+  assert.equal(art.image.v, 6);
   assert.match(art.image.page, /Shopping_street_at_dusk|Shopping%20street%20at%20dusk/);
   assert.equal(art.image.caption, '해 질 녘 간판에 불이 켜진 상가 거리');
   assert.equal(art.image.artist, 'Street Shooter'); assert.match(art.image.artistUrl, /^https:\/\/commons\.wikimedia\.org\/wiki\/User:/);
@@ -203,4 +207,68 @@ test('가판대 빨간 숫자 = 그달의 안 읽은 호: 첫 호 2→1, 같은 
   assert.equal((await other.call('/api/news/unread')).body.unread, 0); // 남의 호는 세지 않음
   l = await list();
   assert.equal(unread(l), 0); assert.equal((await g.news()).body.unread, 0);
+});
+
+test('최신 소식 주제: 웹 검색(Tavily)으로 서로 다른 기관·언론 원문을 확인해 발행, 출처는 언론사·제목·발행일, 블로그·원문 없는 페이지 제외, Openverse 사진은 열리는 것만', async () => {
+  const before = tav.calls.length;
+  const g = await guest('별지기닉네임');
+  await talk(g, '2026-12-09T22:00:00', '어젯밤 별똥별을 봤는데 이번 주에 유성우가 또 온대');
+  await clock('2026-12-13T18:00:00+09:00');
+  const n = (await g.news()).body;
+  assert.equal(n.total, 1);
+  const a = n.months[12][0];
+  const pubs = a.sources.map((s) => s.publisher);
+  assert.ok(pubs.includes('한국천문연구원') && pubs.includes('연합뉴스'), JSON.stringify(a.sources));
+  assert.ok(a.sources.find((s) => s.publisher === '연합뉴스').date === '2026-12-09');
+  assert.ok(a.sources.every((s) => !/blog\.naver|summary-only/.test(s.url)));
+  // 웹 검색: 한 번에 충분 → 더 검색하지 않음. 키는 서버에서만, 검색어에 닉네임·대화 원문 없음, 블로그 등 제외 목록 함께
+  const mine = tav.calls.slice(before);
+  assert.equal(mine.length, 1);
+  assert.ok(mine.every((c) => c.auth && c.topic === 'news' && c.exclude.includes('blog.naver.com') && !c.query.includes('별지기닉네임') && !c.query.includes('어젯밤 별똥별을 봤는데')));
+  // 대표 사진: 비영리 조건·작은 사진·열리지 않는 주소는 건너뛰고 열리는 사진
+  assert.equal(a.image.v, 6); assert.match(a.image.url, /\/img\/good\.jpg$/);
+  assert.equal(a.image.license, 'CC BY 2.0'); assert.equal(a.image.artist, 'Sky Watcher'); assert.match(a.image.source, /Openverse/);
+  assert.ok(ov.images.length >= 1);
+});
+
+test('최신 정보가 필요한데 출처가 한 곳뿐이면 검색어를 바꿔 다시 찾되 최대 5번, 그래도 부족하면 발행 보류', async () => {
+  const before = tav.calls.length;
+  const g = await guest();
+  await talk(g, '2026-12-16T22:00:00', '희귀한 하늘 현상이 이번 주에 있다던데');
+  await clock('2026-12-20T18:00:00+09:00');
+  assert.equal((await g.news()).body.total, 0);
+  const mine = tav.calls.slice(before).filter((c) => /희귀/.test(c.query));
+  assert.equal(mine.length, 5);
+  assert.equal(new Set(mine.map((c) => c.query)).size, 5); // 매번 다른 검색어
+});
+
+test('무료 사용량 소진(432): 그달은 더 보내지 않고, 시기와 상관없는 주제는 위키백과로 대체, 최신 소식 주제는 발행 보류', async () => {
+  const before = tav.calls.length;
+  const a = await guest(), b = await guest();
+  await talk(a, '2027-01-06T20:00:00', '한도노래 할머니 집에서 듣던 옛날 노래');
+  await talk(b, '2027-01-06T21:00:00', '한도별 이번 주 밤하늘 궁금해');
+  await clock('2027-01-10T18:00:00+09:00');
+  const na = (await a.news()).body, nb = (await b.news()).body;
+  const sent = tav.calls.slice(before);
+  assert.equal(sent.length, 1); // 첫 432 이후로는 보내지 않음
+  assert.equal(na.total, 1); assert.ok(na.months[1][0].sources.every((s) => /wikipedia\.org/.test(s.url)));
+  assert.equal(nb.total, 0);
+  const st = (await fetch(`${BASE}/api/news-status`)).json ? await (await fetch(`${BASE}/api/news-status`)).json() : null;
+  assert.equal(st.webSearch.provider, 'tavily'); assert.equal(st.webSearch.exhausted, true); assert.equal(st.webSearch.fallback, 'wikipedia');
+  assert.equal(st.maxSearchesPerIssue, 5);
+  assert.doesNotMatch(JSON.stringify(st), /tvly-|한도|nickname/);
+});
+
+test('이미지 없음으로 끝난 예전 호(v5)도 다시 찾아 채움: 제목·본문·발행일·읽음 표시는 그대로', async () => {
+  const o = await guest();
+  await talk(o, '2026-09-02T20:00:00', '밤에 호수에 비친 불빛을 찍었는데 사진에서는 다 번졌어'); // 9/6 발행
+  await clock('2026-09-07T12:00:00+09:00');
+  const first = (await o.news()).body.months[9][0];
+  await o.call(`/api/news/${first.id}/read`, 'POST');
+  const { DatabaseSync } = await import('node:sqlite');
+  const d = new DatabaseSync(path.join(dataDir, 'haru.sqlite'));
+  d.prepare(`UPDATE newspapers SET image = '{"v":5,"none":true,"scene":"x"}' WHERE id = ?`).run(first.id); d.close();
+  const after = (await o.news()).body.months[9][0];
+  assert.equal(after.title, first.title); assert.equal(after.body, first.body); assert.equal(after.issueDate, first.issueDate); assert.equal(after.read, true);
+  assert.equal(after.image.v, 6); assert.match(after.image.page, /Shopping/);
 });

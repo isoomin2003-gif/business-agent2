@@ -59,6 +59,7 @@ export function composeTurn(text) {
 
 // 대화 질문·주간신문 흉내 (시스템 프롬프트 첫머리의 표시로 구분)
 const TOPICS_MOCK = [['요즘 듣는 소리', '요즘 자주 듣는 노래나 소리가 있어?'], ['찍어 둔 사진', '최근에 찍은 사진 중 기억에 남는 게 있어?'], ['손으로 만든 것', '요즘 손으로 만들어 본 게 있어?']];
+let verifyCount = 0;
 export function diaryTurn(system, user) {
   if (system.startsWith('[대화-첫질문]')) {
     const pick = TOPICS_MOCK.find(([t]) => !user.includes(t)) || TOPICS_MOCK[0];
@@ -72,6 +73,10 @@ export function diaryTurn(system, user) {
   }
   if (system.startsWith('[신문-계획]')) {
     const answers = [...user.matchAll(/답: (.+)/g)].map((m) => m[1]).join(' ');
+    if (/한도노래/.test(answers)) return { skip: false, evidence: '옛날 노래', question: '옛날 가요는 어떻게 사랑받았을까?', recency: 'timeless', web_queries: ['한도 테스트 옛날 가요'], queries_ko: ['트로트'], query_en: 'trot music' };
+    if (/한도별/.test(answers)) return { skip: false, evidence: '이번 주 별 소식', question: '이번 주 밤하늘에 무엇이 보일까?', recency: 'recent', web_queries: ['한도 테스트 이번 주 밤하늘'], queries_ko: ['보케'], query_en: 'bokeh' };
+    if (/희귀/.test(answers)) return { skip: false, evidence: '희귀한 하늘 현상', question: '이번 주 희귀 천문 현상은?', recency: 'recent', web_queries: ['희귀 천문 현상 소식'], queries_ko: ['보케'], query_en: 'bokeh' };
+    if (/별똥별|유성우/.test(answers)) return { skip: false, evidence: '별똥별을 봄', question: '이번 주 유성우는 언제 가장 잘 보일까?', recency: 'recent', source_types: ['천문연구원 등 공공기관', '언론'], web_queries: ['쌍둥이자리 유성우 관측 시기'], queries_ko: ['쌍둥이자리 유성우'], query_en: 'Geminids' };
     if (/출처없음/.test(answers)) return { skip: false, evidence: '아무도 모르는 것', question: '알 수 없는 것은?', queries_ko: ['zzzz 없는 말'], query_en: 'zzzz' };
     if (/불빛|번졌/.test(answers)) return { skip: false, evidence: '밤 호수 사진의 번진 불빛', question: '밤에 찍은 호수 사진에서 불빛은 왜 번질까?', queries_ko: ['보케', '야경 사진'], query_en: 'bokeh' };
     if (/노래/.test(answers)) return { skip: false, evidence: '할머니 집에서 듣던 옛날 노래', question: '옛날 가요는 어떻게 사랑받았을까?', queries_ko: ['트로트'], query_en: 'trot music' };
@@ -82,8 +87,18 @@ export function diaryTurn(system, user) {
     return { summary: `${t}의 핵심 한 줄`, image: /트로트/.test(t) ? { scene: '오래된 라디오', query_en: 'old radio sheet music' } : { scene: '해 질 녘 불 켜진 상가 거리', query_en: 'city street at dusk shop signs lit windows' } };
   }
   if (system.startsWith('[신문-사진]')) {
-    const m = [...user.matchAll(/\[(\d+)\] ([^\n]+)/g)].find((x) => /shop|sign|상가/i.test(x[2]));
-    return m ? { choice: Number(m[1]), caption: '해 질 녘 간판에 불이 켜진 상가 거리' } : { choice: 0, caption: '' };
+    const ms = [...user.matchAll(/\[(\d+)\] ([^\n]+)/g)].filter((x) => /shop|sign|상가|meteor/i.test(x[2]));
+    if (ms.some((x) => /meteor/i.test(x[2]))) return { choices: ms.map((x) => ({ n: Number(x[1]), caption: '들판 위로 떨어지는 유성우' })) }; // 열리지 않는 후보가 앞에 있어도 다음 후보로
+    return ms.length ? { choice: Number(ms[0][1]), caption: '해 질 녘 간판에 불이 켜진 상가 거리' } : { choice: 0, caption: '' };
+  }
+  if (system.startsWith('[신문-검증]')) {
+    verifyCount++;
+    const blocks = user.split(/\n(?=\[\d+\] )/).filter((b) => /^\[\d+\] /.test(b));
+    const PUB = { 'kasi.re.kr': '한국천문연구원', 'yna.co.kr': '연합뉴스' };
+    const sources = blocks.map((b) => { const n = Number(b.match(/^\[(\d+)\]/)[1]); const site = b.match(/^\[\d+\] ([^ ]+)/)[1]; return { n, site, original: /\n원문: /.test(b), publisher: PUB[site] || site, type: PUB[site] === '한국천문연구원' ? '정부·공공기관' : '언론', date: b.match(/· (\d{4}-\d{2}-\d{2})/)?.[1] || '', reliable: true, relevant: true }; });
+    const confirmed = sources.filter((x) => x.original).map((x) => x.n);
+    const enough = new Set(sources.filter((x) => x.original).map((x) => x.publisher)).size >= 2;
+    return { sources, confirmed, enough, missing: enough ? '' : '다른 출처 확인 필요', next_query: enough ? '' : `희귀 천문 현상 자료 ${verifyCount}` };
   }
   if (system.startsWith('[신문-기사]')) {
     const titles = [...user.matchAll(/\[(\d+)\] (.+?) \(/g)].map((m) => m[2]);
@@ -94,7 +109,7 @@ export function diaryTurn(system, user) {
       summary: `${titles[0]}에서 가장 흥미로운 사실 한 줄`,
       body: `${titles[0]}에 대해 출처에서 확인한 내용입니다.\n\n두 번째 문단입니다. 이야기가 바뀌었어요.\n\n세 번째 문단입니다.`,
       reason: `${day}에 나눈 이야기에서 시작해, 이번 주에는 ${titles[0]}을(를) 찾아봤어요.`,
-      image: long ? { scene: '오래된 라디오 앞의 노래 악보', query_en: 'old radio sheet music', query_en_alt: 'old radio' } : { scene: '해 질 녘, 상가 간판과 건물 창문에 불이 켜진 도심 거리', query_en: 'city street at dusk shop signs lit windows', query_en_alt: 'city dusk street' }, used: [1],
+      image: /유성우/.test(user) ? { kind: 'photo', scene: '밤하늘을 가로지르는 유성우', query_en: 'geminid meteor shower over field', query_en_alt: 'meteor shower', queries_alt: ['shooting stars sky'] } : long ? { scene: '오래된 라디오 앞의 노래 악보', query_en: 'old radio sheet music', query_en_alt: 'old radio' } : { scene: '해 질 녘, 상가 간판과 건물 창문에 불이 켜진 도심 거리', query_en: 'city street at dusk shop signs lit windows', query_en_alt: 'city dusk street' }, used: titles.map((_, i) => i + 1),
     };
   }
   return null;

@@ -5,6 +5,7 @@ import http from 'node:http';
 const SECOND = 1000;
 export function startMockOpenverse(port = 0) {
   let base = '';
+  const images = [];
   const items = () => [
     { id: 'g1', title: 'Rainy Window Guitar', creator: 'Ana', license: 'by', license_version: '4.0', duration: 150 * SECOND, genres: ['acoustic'], tags: ['guitar', 'calm', 'rain'] },
     { id: 'g2', title: 'Night Drizzle', creator: 'Bo', license: 'cc0', license_version: '1.0', duration: 120 * SECOND, genres: ['ambient'], tags: ['guitar', 'night', 'soft'] },
@@ -30,6 +31,20 @@ export function startMockOpenverse(port = 0) {
       res.writeHead(206, { 'Content-Type': 'audio/mpeg', 'Content-Range': 'bytes 0-2047/99999', 'Accept-Ranges': 'bytes' });
       return res.end(Buffer.alloc(2048));
     }
+    if (u.pathname.startsWith('/img/')) { res.writeHead(200, { 'Content-Type': 'image/jpeg' }); return res.end(Buffer.alloc(2048)); }
+    if (u.pathname === '/v1/images/') { // 신문 대표 이미지 검색: 'meteor'면 사진 후보 (비영리 조건·작은 사진·열리지 않는 주소는 제외되어야 함)
+      const q = (u.searchParams.get('q') || '').toLowerCase(); images.push(q);
+      const photo = (id, title, license, width, tags, path = `/img/${id}.jpg`) => ({ id, title, url: `${base}${path}`, foreign_landing_url: `https://www.flickr.com/photos/x/${id}`, creator: 'Sky Watcher', creator_url: 'https://www.flickr.com/people/x',
+        license, license_version: '2.0', license_url: `https://creativecommons.org/licenses/${license}/2.0/`, width, height: Math.round(width / 1.6), source: 'flickr', tags: tags.map((name) => ({ name })) });
+      const results = /meteor/.test(q) && u.searchParams.get('category') === 'photograph' ? [
+        photo('nc', 'Meteor over hills', 'by-nc', 2000, ['meteor', 'night sky']),
+        photo('small', 'Meteor tiny', 'by', 600, ['meteor']),
+        photo('dead', 'Meteor shower streak broken', 'by', 2000, ['meteor shower', 'geminids'], '/missing/dead.jpg'),
+        photo('good', 'Geminid meteor shower over a field', 'by', 2400, ['meteor shower', 'geminids', 'night sky']),
+      ] : [];
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ result_count: results.length, results }));
+    }
     if (u.pathname === '/v1/audio/') {
       const q = (u.searchParams.get('q') || '').toLowerCase();
       const results = /nothing|zzz|still/.test(q) ? [] : items();
@@ -40,6 +55,6 @@ export function startMockOpenverse(port = 0) {
   });
   return new Promise((resolve) => server.listen(port, '127.0.0.1', () => {
     base = `http://127.0.0.1:${server.address().port}`;
-    resolve({ url: `${base}/v1`, close: () => server.close() });
+    resolve({ url: `${base}/v1`, images, close: () => server.close() });
   }));
 }

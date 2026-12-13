@@ -859,3 +859,7 @@ textarea#d-text { font-size: 18px; line-height: 1.8; }
 }
 .ys-n { text-combine-upright: all; } /* 세로 책등에서 10·11·12를 한 칸에 */
 @media (max-width: 640px) { .ys-n { text-combine-upright: none; } }
+/* 대표 이미지가 없는 호: 첫 글자를 크게 (지면 느낌) */
+.np .np-body.no-img { padding-top: 4px; }
+.np .np-body.no-img p:first-child::first-letter { float: left; font-family: 'MaruBuri', 'Noto Serif KR', serif; font-weight: 600; font-size: 3.1em; line-height: .95; margin: 4px 8px 0 0; color: #6b3a1c; }
+.np .np-sources .np-pub { font-weight: 600; color: #4a3d33; }
