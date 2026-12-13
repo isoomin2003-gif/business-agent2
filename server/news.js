@@ -87,7 +87,7 @@ const PICK_PROMPT = `[신문-사진] 너는 신문 사진 편집자야. 아래 �
 - caption: 고른 사진의 설명에 실제로 적혀 있는 내용만으로, 사진에 보이는 것을 한 줄(30자 이내) 한국어로. 기사 내용을 덧붙이지 마.
 - 마지막 답은 JSON 하나만: {"choice":번호 또는 0,"caption":"..."}`;
 /** 공용에서 사진 후보 검색 → [{ title, url, page, width, height, desc, artist, artistUrl, license, licenseUrl }] */
-async function commonsPhotos(query, dbg) {
+async function commonsPhotos(query) {
   const r = await wikiCall('commons', { action: 'query', generator: 'search', gsrnamespace: '6', gsrsearch: `${query} filetype:bitmap`, gsrlimit: '20', prop: 'imageinfo', iiprop: 'url|size|mime|extmetadata', iiurlwidth: '1280' });
   return (r?.query?.pages || []).map((pg) => {
     const ii = pg.imageinfo?.[0] || {}; const meta = ii.extmetadata || {};
@@ -95,7 +95,7 @@ async function commonsPhotos(query, dbg) {
       desc: stripHtml(meta.ImageDescription?.value).slice(0, 220), cats: stripHtml(meta.Categories?.value).slice(0, 160),
       artist: stripHtml(meta.Artist?.value).slice(0, 60), artistUrl: firstHref(meta.Artist?.value),
       license: stripHtml(meta.LicenseShortName?.value), licenseUrl: stripHtml(meta.LicenseUrl?.value), usage: stripHtml(meta.UsageTerms?.value) };
-  }).filter((c) => (dbg && dbg.push({ raw: 1 }), true)).filter((c) => c.url && c.mime === 'image/jpeg' && c.width >= 1000 && c.width / c.height >= 1.3 && c.width / c.height <= 2.4
+  }).filter((c) => c.url && c.mime === 'image/jpeg' && c.width >= 1000 && c.width / c.height >= 1.3 && c.width / c.height <= 2.4
     && FREE_LICENSE.test(c.license) && !/fair use|non-free/i.test(c.license + c.usage) && !NOT_PHOTO.test(`${c.title} ${c.desc} ${c.cats}`));
 }
 // 원리 기사용 2D 삽화(도식·설명 그림): 공용의 도면 파일(SVG 등)을 PNG로 받아 씀. 이모지·아이콘·로고·클립아트·국기·지도·문장은 여전히 제외
@@ -149,9 +149,7 @@ export async function findScenePhoto(req) {
   if (req?.kind === 'illustration') return findIllustration(req, scene, tries); // 원리 기사: 사진 대신 2D 도식 (없으면 이미지 없음)
   try {
     for (const q of tries) {
-      const raw = []; const got = await commonsPhotos(q, raw);
-      req?.dbg?.push({ words: q.split(/\s+/).length, raw: raw.length, ok: got.length });
-      for (const c of got) if (!cands.some((x) => x.title === c.title)) cands.push(c);
+      for (const c of await commonsPhotos(q)) if (!cands.some((x) => x.title === c.title)) cands.push(c);
       if (cands.length >= 8) break;
     }
   } catch (e) { console.warn('[news] photo search failed:', e.message); return null; }
@@ -159,39 +157,12 @@ export async function findScenePhoto(req) {
   if (!cands.length) return { v: 5, none: true, scene };
   const list = cands.map((c, i) => `[${i + 1}] ${c.title.replace(/^File:/, '')} — ${c.desc || '(설명 없음)'}${c.cats ? ` · 분류: ${c.cats}` : ''}`).join('\n');
   const topic = line(req?.topic, 140);
-  req?.dbg?.push({ cands: cands.length });
   const pick = await askJson(PICK_PROMPT, `장면: ${scene}${topic ? `\n기사 주제: ${topic}` : ''}\n\n후보:\n${list}`, { maxTokens: 600, temperature: 0.1, title: 'Haru Hanjang Newspaper' });
   if (!pick.ok) return null;
   const n = Number(pick.json.choice);
-  req?.dbg?.push({ choice: n });
   if (!(n >= 1 && n <= cands.length)) return { v: 5, none: true, scene };
   const c = cands[n - 1];
   return { v: 5, kind: 'photo', url: c.url, page: c.page, caption: line(pick.json.caption, 40) || line(c.desc, 40), artist: c.artist || '위키미디어 공용', artistUrl: c.artistUrl || c.page, license: c.license, licenseUrl: c.licenseUrl || c.page, scene };
-}
-
-// ── 임시 점검: 대표 이미지가 빠진 원인 (토큰 필요, 제목·본문·사용자 정보 없이 숫자·상태만) ──
-export async function diagNewsImages(token, rerun = false) {
-  if (crypto.createHash('sha256').update(String(token || '')).digest('hex') !== '0b9100e41eeaad4a1e1151f367d8c671c91ba8022a1b5d32b0232f07c268f3cc') return null;
-  const rows = await getDb().all("SELECT id, issue_date, title, summary, body, sources, image FROM newspapers WHERE status = 'published' ORDER BY issue_date DESC LIMIT 8");
-  const out = [];
-  for (const [i, row] of rows.entries()) {
-    let im = null; try { im = row.image ? JSON.parse(row.image) : null; } catch { im = 'bad'; }
-    const o = { i, issue: row.issue_date, state: im == null ? 'null' : im === 'bad' ? 'bad' : im.none ? 'none' : 'ok', v: im?.v, kind: im?.kind };
-    if (o.state === 'ok') { try { const r = await fetch(im.url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(10000) }); o.http = r.status; o.type = r.headers.get('content-type'); o.host = new URL(im.url).host; } catch (e) { o.http = e.message; } }
-    if (rerun && o.state !== 'ok' && i < 2) {
-      const sources = JSON.parse(row.sources || '[]').map((x) => ({ ...x, lang: /\/\/en\./.test(x.url) ? 'en' : 'ko' }));
-      const r = await askJson(FILL_PROMPT, `제목: ${row.title}\n\n본문:\n${row.body}\n\n출처:\n${sources.map((x, j) => `[${j + 1}] ${x.title} (${x.url})`).join('\n')}`, { maxTokens: 800, temperature: 0.3, title: 'Haru Hanjang Newspaper' });
-      o.planOk = r.ok;
-      if (r.ok) {
-        const dbg = []; const req = r.json.image || {};
-        o.planKind = req.kind; o.hasScene = !!req.scene; o.hasQuery = !!req.query_en;
-        const found = await findScenePhoto({ ...req, topic: row.title, topicTerms: sources.filter((x) => x.lang === 'en').map((x) => x.title), dbg }).catch((e) => ({ err: e.message }));
-        o.steps = dbg; o.retry = found == null ? 'null(연결 실패)' : found.err ? found.err : found.none ? 'none' : 'found';
-      }
-    }
-    out.push(o);
-  }
-  return out;
 }
 
 /** 사용자 대화 원문이 검색어에 그대로 들어가지 않게 (8자 이상 겹치면 버림) */
