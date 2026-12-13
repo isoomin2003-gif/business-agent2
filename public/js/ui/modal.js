@@ -1,5 +1,19 @@
 let stack = [];
 
+// 창이 떠 있는 동안 뒤 화면은 움직이지 않게: 페이지 스크롤을 막고, 사라진 스크롤바 폭만큼 채워 화면이 옆으로 밀리지 않게
+function lockPage(on) {
+  const html = document.documentElement;
+  if (on) {
+    if (html.classList.contains('modal-open')) return;
+    const bar = window.innerWidth - html.clientWidth;
+    if (bar > 0) html.style.paddingRight = `${bar}px`;
+    html.classList.add('modal-open');
+  } else {
+    html.classList.remove('modal-open');
+    html.style.paddingRight = '';
+  }
+}
+
 export function openModal({ title, html = '', wide = false, paper = false, onClose, label, cls = '' } = {}) {
   const root = document.getElementById('modal-root');
   const back = document.createElement('div');
@@ -13,6 +27,7 @@ export function openModal({ title, html = '', wide = false, paper = false, onClo
   const close = () => {
     if (closed) return; closed = true;
     back.remove(); stack = stack.filter((m) => m !== api);
+    if (!stack.length) lockPage(false);
     document.removeEventListener('keydown', onKey);
     onClose?.();
   };
@@ -23,6 +38,7 @@ export function openModal({ title, html = '', wide = false, paper = false, onClo
   modal.querySelector('.close').addEventListener('click', close);
   const api = { el: modal, body: modal.querySelector('.modal-body'), close, $: (s) => modal.querySelector(s), $$: (s) => modal.querySelectorAll(s) };
   stack.push(api);
+  lockPage(true);
   return api;
 }
 

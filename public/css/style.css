@@ -904,3 +904,16 @@ textarea#d-text { font-size: 18px; line-height: 1.8; }
 .nt-one .nt-body { padding: 12px 14px; background: var(--panel-2); border-radius: 6px; max-height: 50vh; overflow-y: auto; }
 .nt-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 @media (max-width: 600px) { .nt-head { flex-direction: column; gap: 2px; } .nt-actions .btn { flex: 1; } }
+
+/* ── 창(팝업) 공통: 떠 있는 동안 뒤 화면 고정, 창 안에서만 스크롤 ── */
+html.modal-open, html.modal-open body { overflow: hidden; }
+.modal-backdrop { overscroll-behavior: contain; }
+.modal { overscroll-behavior: contain; }
+/* PC·태블릿 가로: 브라우저 창 크기(확대율 포함)에 맞춰 가운데, 창보다 크지 않게 */
+@media (min-width: 641px) {
+  .modal-backdrop { padding: 16px; place-items: center; }
+  .modal { max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); }
+  /* 가판대: 그림 비율 그대로 12칸이 한 화면에. 창 높이에서 제목·안내 줄 몫(약 150px)을 빼고 남는 높이로 폭을 정함 */
+  .newsstand.modal:has(.stand) { width: min(980px, calc(100vw - 32px), calc((100dvh - 32px - 150px) * 1672 / 941 + 46px)); }
+  .newsstand .hint-line { margin: 8px 0 0; font-size: 14px; line-height: 1.45; }
+}
