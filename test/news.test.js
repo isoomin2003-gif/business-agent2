@@ -273,32 +273,31 @@ test('이미지 없음으로 끝난 예전 호(v5)도 다시 찾아 채움: 제�
   assert.equal(after.image.v, 6); assert.match(after.image.page, /Shopping/);
 });
 
-test('다시 만들어 보기: 내 호만, 미리보기를 만든 뒤 비교 → 바꾸기를 눌러야 교체(발행일·읽음 유지), 되돌리기, 다른 사람은 못 함', async () => {
-  const g = await guest(), other = await guest();
+test('다시 만들기 기능은 없음: 관련 API는 모두 404, 예전에 교체한 호는 가판대·자동 채우기·새 주 발행을 거쳐도 그대로', async () => {
+  const g = await guest();
   await talk(g, '2026-12-23T22:00:00', '별똥별 사진을 찍고 싶은데 유성우가 언제 오는지 궁금해');
   await clock('2026-12-27T19:00:00+09:00');
   const orig = (await g.news()).body.months[12][0];
   await g.call(`/api/news/${orig.id}/read`, 'POST');
-  // 원래 호를 예전 방식(위키백과 출처)처럼 바꿔 두고 비교
+  // 예전에 '바꾸기'로 교체해 둔 상태를 그대로 재현: 호 내용은 새 기사, 기록에는 이전 내용(applied)
   const { DatabaseSync } = await import('node:sqlite');
   const d = new DatabaseSync(path.join(dataDir, 'haru.sqlite'));
-  d.prepare("UPDATE newspapers SET title = '예전 제목', sources = '[{\"title\":\"보케\",\"url\":\"https://ko.wikipedia.org/wiki/x\"}]' WHERE id = ?").run(orig.id); d.close();
-  assert.equal((await other.call(`/api/news/${orig.id}/redraft`, 'POST')).status, 404);
-  const before = tav.calls.length;
-  assert.equal((await g.call(`/api/news/${orig.id}/redraft`, 'POST')).status, 202);
-  let st;
-  for (let i = 0; i < 100; i++) { st = (await g.call(`/api/news/${orig.id}/redraft`)).body; if (st.redraft?.status !== 'running') break; await new Promise((r) => setTimeout(r, 100)); }
-  assert.equal(st.redraft.status, 'ready');
-  assert.equal(st.current.title, '예전 제목'); // 아직 바뀌지 않음
-  assert.ok(st.redraft.draft.sources.some((s) => s.publisher === '한국천문연구원'));
-  assert.equal(st.redraft.meta.webSearches, tav.calls.length - before); assert.equal(st.redraft.meta.credits, st.redraft.meta.webSearches);
-  assert.ok(st.redraft.meta.webSearches >= 1 && st.redraft.meta.webSearches <= 5);
-  assert.ok(st.redraft.draft.image?.url);
-  assert.equal((await other.call(`/api/news/${orig.id}/redraft/apply`, 'POST')).status, 404);
-  const ap = (await g.call(`/api/news/${orig.id}/redraft/apply`, 'POST')).body;
-  assert.equal(ap.current.title, st.redraft.draft.title);
-  const after = (await g.news()).body.months[12].find((x) => x.id === orig.id);
-  assert.equal(after.issueDate, orig.issueDate); assert.equal(after.read, true); assert.equal(after.title, st.redraft.draft.title);
-  const rv = (await g.call(`/api/news/${orig.id}/redraft/revert`, 'POST')).body;
-  assert.equal(rv.current.title, '예전 제목');
+  const img = JSON.stringify({ v: 6, kind: 'photo', url: 'https://upload.wikimedia.org/x.jpg', page: 'https://commons.wikimedia.org/wiki/File:x.jpg', caption: '새 사진', artist: 'a', license: 'CC BY 4.0', tries: 1, at: '2026-12-13T00:00:00Z' });
+  d.prepare('UPDATE newspapers SET title = ?, summary = ?, body = ?, sources = ?, image = ? WHERE id = ?')
+    .run('교체한 새 기사', '새 요약', '새 본문 첫 문단.', JSON.stringify([{ title: '유성우 관측', url: 'https://www.kasi.re.kr/x', publisher: '한국천문연구원', date: '2026-12-01', type: '공공기관' }]), img, orig.id);
+  d.prepare("INSERT INTO news_redrafts (id, newspaper_id, user_id, status, draft, meta, previous, created_at, updated_at) VALUES ('rd1', ?, ?, 'applied', '{}', '{}', ?, '2026-12-13', '2026-12-13')")
+    .run(orig.id, d.prepare('SELECT user_id FROM newspapers WHERE id = ?').get(orig.id).user_id, JSON.stringify({ title: '예전 제목', body: '예전 본문', sources: [], image: null }));
+  d.close();
+  for (const [m, u] of [['GET', ''], ['POST', ''], ['POST', '/apply'], ['POST', '/discard'], ['POST', '/revert']])
+    assert.equal((await g.call(`/api/news/${orig.id}/redraft${u}`, m)).status, 404, `${m} redraft${u}`);
+  // 다음 주 대화 → 새 호 자동 발행(웹 검색 방식), 그동안 가판대 열기·예전 호 채우기 반복
+  await talk(g, '2026-12-29T22:00:00', '할머니 집에서 듣던 옛날 노래가 생각나');
+  await clock('2027-01-03T19:00:00+09:00');
+  await fetch(`${BASE}/api/test/catch-up`, { method: 'POST' });
+  const list = (await g.news()).body; await g.news();
+  const kept = list.months[12].find((x) => x.id === orig.id);
+  assert.equal(kept.title, '교체한 새 기사'); assert.equal(kept.summary, '새 요약'); assert.equal(kept.body, '새 본문 첫 문단.');
+  assert.equal(kept.sources[0].publisher, '한국천문연구원'); assert.equal(kept.image.url, 'https://upload.wikimedia.org/x.jpg');
+  assert.equal(kept.issueDate, orig.issueDate); assert.equal(kept.read, true);
+  assert.ok(list.months[1].length >= 1, '새 주의 호가 자동으로 발행됨');
 });

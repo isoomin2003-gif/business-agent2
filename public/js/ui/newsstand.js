@@ -92,7 +92,6 @@ export async function openNewsstand({ onUnread } = {}) {
         <div class="np-body${img ? '' : ' no-img'}">${paragraphs(a.body)}</div>
         ${a.reason ? `<aside class="np-memo"><b>✎ 이번 주에 이 주제를 고른 이유</b><p>${esc(a.reason)}</p></aside>` : ''}
         ${a.sources?.length ? `<section class="np-sources"><b>출처</b><ol>${a.sources.map((s) => `<li><span class="np-pub">${esc(s.publisher || host(s.url))}</span> · <a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title || s.url)}</a>${s.date ? ` · <time datetime="${esc(s.date)}">${esc(dot(s.date))}</time>` : ''}</li>`).join('')}</ol></section>` : ''}
-        ${a.id ? `<div class="np-redo"><button class="btn btn-small" data-a="redo">🔎 새 검색 방식으로 다시 만들어 보기</button><small>미리보기만 만들어요. 비교한 뒤 내가 고를 때만 바뀌어요.</small></div>` : ''}
         <nav class="np-nav" aria-label="호 넘기기">
           <button class="btn" data-a="older" ${older ? '' : 'disabled'}><span>◀ 지난 호</span><small>${older ? dot(older.issueDate) : '없음'}</small></button>
           <span class="np-now">${dot(a.issueDate)}</span>
@@ -105,78 +104,10 @@ export async function openNewsstand({ onUnread } = {}) {
       m.body.querySelector('[data-a=older]').onclick = () => reader(month, idx + 1);
       m.body.querySelectorAll('[data-y]').forEach((b) => { b.onclick = () => reader(month, list.findIndex((x) => x.year === Number(b.dataset.y))); });
       if (!a.read && m.body.querySelector('.np-body p')) markRead(a); // 본문이 정상적으로 열렸으면 그 호를 읽음으로
-      m.body.querySelector('[data-a=redo]').onclick = () => redo(month, idx);
     }
     m.body.querySelector('[data-a=stand]').onclick = stand;
     m.body.scrollTop = 0; m.el.scrollTop = 0;
   }
 
-  // ── 다시 만들어 보기: 같은 주의 대화로 새 검색 방식(웹 검색·원문 확인·새 대표 이미지)으로 다시 써 보고 비교 → 내가 고를 때만 교체 ──
-  const mini = (x, label) => {
-    const im = x?.image;
-    return `<section class="np-col"><h4 class="np-col-label">${label}</h4>${!x ? '<p class="np-col-empty">새 기사를 만들지 않았어요.</p>' : `
-      <h3 class="np-title">${esc(x.title)}</h3>${x.summary ? `<p class="np-summary">${esc(x.summary)}</p>` : ''}
-      ${im?.url ? `<figure class="np-figure"><div class="np-photo"><img src="${esc(im.url)}" alt="${esc(im.caption || '')}" loading="lazy" referrerpolicy="no-referrer"></div><figcaption>${im.caption ? `<span class="np-cap">${esc(im.caption)}</span>` : ''}<small>${esc(im.artist || '')} · ${esc(im.license || '')}${im.source ? ` · ${esc(im.source)}` : ''}</small></figcaption></figure>` : '<p class="np-col-noimg">대표 이미지 없음</p>'}
-      <div class="np-body">${paragraphs(x.body)}</div>
-      ${x.reason ? `<aside class="np-memo"><b>✎ 이번 주에 이 주제를 고른 이유</b><p>${esc(x.reason)}</p></aside>` : ''}
-      <section class="np-sources"><b>출처 ${x.sources?.length || 0}곳</b><ol>${(x.sources || []).map((s) => `<li><span class="np-pub">${esc(s.publisher || host(s.url))}</span> · <a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title || s.url)}</a>${s.date ? ` · ${esc(s.date.replaceAll('-', '.'))}` : ''}${s.type ? ` <small>(${esc(s.type)})</small>` : ''}</li>`).join('')}</ol></section>`}</section>`;
-  };
-  const SKIP = { 'insufficient_evidence': '최신 정보가 필요한 주제인데 서로 다른 출처 2곳 이상으로 확인하지 못해 발행을 보류했어요.', vague: '이 주의 대화에서 관심사를 특정하기 어려웠어요.', no_sources: '쓸 만한 자료를 찾지 못했어요.', copied_text: '원문을 베끼지 않고 쓰기가 어려워 보류했어요.', no_grounded_article: '자료로 뒷받침되는 기사를 쓰지 못했어요.' };
-  const statsHtml = (meta) => {
-    if (!meta) return '';
-    const log = meta.searchLog || [];
-    return `<section class="np-stats"><b>검색 기록</b>
-      <ul><li>웹 검색(Tavily Basic) <b>${meta.webSearches ?? 0}번</b> / 최대 5번 · 사용한 크레딧 <b>${meta.credits ?? 0}</b></li>
-      <li>최신 정보 필요: ${meta.recency === 'recent' ? '예' : '아니오'} · 서로 다른 출처로 확인: ${meta.enough ? '됨' : '안 됨'}${meta.webState && !['ok', 'none'].includes(meta.webState) ? ` · 검색 상태: ${esc(meta.webState)}` : ''}</li>
-      ${meta.sourceTypes?.length ? `<li>찾아본 자료 종류: ${meta.sourceTypes.map(esc).join(', ')}</li>` : ''}
-      ${log.map((l, i) => `<li>${i + 1}번째 검색 “${esc(l.query)}” → 결과 ${l.returned}건, 걸러진 뒤 ${l.kept}건${l.ok ? '' : ` (실패: ${esc(l.reason || '')})`}</li>`).join('')}</ul></section>`;
-  };
-  async function redo(month, idx) {
-    const a = data.months[month][idx];
-    const top = `<div class="np-top"><button class="btn btn-small" data-a="back">← 신문으로</button><span class="np-pos">${a.issueDate.replaceAll('-', '.')} 호 다시 만들기</span></div>`;
-    const wire = () => { m.body.querySelector('[data-a=back]').onclick = () => reader(month, idx); m.body.scrollTop = 0; m.el.scrollTop = 0; };
-    const show = (html) => { m.body.innerHTML = `<article class="np np-redraft">${top}${html}</article>`; wire(); };
-    const replaceLocal = (cur) => { Object.assign(a, cur, { read: a.read }); };
-    let st;
-    try { st = await api(`/api/news/${encodeURIComponent(a.id)}/redraft`); } catch (e) { toast(e.message); return; }
-    const r = st.redraft;
-    if (r?.status === 'running') return poll();
-    if (r && ['ready', 'skipped', 'failed'].includes(r.status)) return compare(r);
-    show(`<div class="np-redo-intro">
-      <p>이 호를 만든 주의 대화로 <b>새 검색 방식</b>을 써서 기사를 다시 만들어 봐요. 웹 검색(Tavily)으로 언론·공공기관·연구기관 자료를 찾고, 원문을 서로 비교해 확인한 뒤 쓰며, 대표 이미지도 새로 골라요.</p>
-      <ul><li>웹 검색은 최대 5번(무료 크레딧 1번에 1)</li><li>기존 신문은 바로 바뀌지 않아요. 나란히 비교한 뒤 <b>바꾸기</b>를 눌렀을 때만 바뀌고, 바꾼 뒤에도 되돌릴 수 있어요.</li><li>검색에는 주제 검색어만 쓰고 대화 원문이나 닉네임은 보내지 않아요.</li></ul>
-      ${r?.status === 'applied' ? `<p class="np-applied">이 호는 새로 만든 기사로 바뀌어 있어요.${r.canRevert ? ' <button class="btn btn-small" data-a="revert">이전 기사로 되돌리기</button>' : ''}</p>` : ''}
-      <p class="np-left">오늘 남은 횟수: ${st.left}번${st.web?.available ? '' : ' · 지금은 웹 검색을 쓸 수 없어 위키백과로만 찾아요'}</p>
-      <button class="btn btn-primary" data-a="start" ${st.left ? '' : 'disabled'}>다시 만들어 보기</button></div>`);
-    m.body.querySelector('[data-a=start]').onclick = async () => {
-      try { await api(`/api/news/${encodeURIComponent(a.id)}/redraft`, { method: 'POST' }); poll(); } catch (e) { toast(e.message); }
-    };
-    const rv = m.body.querySelector('[data-a=revert]');
-    if (rv) rv.onclick = async () => { try { const x = await api(`/api/news/${encodeURIComponent(a.id)}/redraft/revert`, { method: 'POST' }); replaceLocal(x.current); toast('이전 기사로 되돌렸어요'); reader(month, idx); } catch (e) { toast(e.message); } };
-
-    async function poll() {
-      show('<p class="news-loading np-working">자료를 찾고 원문을 확인하는 중이에요… (보통 1~2분)</p>');
-      const t0 = Date.now();
-      while (m.el.isConnected && m.body.querySelector('.np-working')) {
-        await new Promise((ok) => setTimeout(ok, 3000));
-        let x; try { x = await api(`/api/news/${encodeURIComponent(a.id)}/redraft`); } catch { continue; }
-        if (x.redraft && x.redraft.status !== 'running') { if (m.body.querySelector('.np-working')) compare(x.redraft); return; }
-        if (Date.now() - t0 > 4 * 60_000) { show('<p class="news-loading">아직 만드는 중이에요. 잠시 뒤 다시 열어 보세요.</p>'); return; }
-      }
-    }
-    function compare(x) {
-      const why = x.status === 'skipped' ? (Object.entries(SKIP).find(([k]) => String(x.meta?.skipReason || '').startsWith(k))?.[1] || '새 기사를 발행하지 않았어요.') : x.status === 'failed' ? 'AI나 검색 연결이 잠깐 원활하지 않았어요. 잠시 뒤 다시 해 보세요.' : '';
-      show(`${why ? `<p class="np-warn">${esc(why)}</p>` : ''}${statsHtml(x.meta)}
-        <div class="np-compare">${mini(a, '지금 신문')}${mini(x.status === 'ready' ? x.draft : null, '새로 만든 신문')}</div>
-        <div class="np-redo-actions">${x.status === 'ready' ? '<button class="btn btn-primary" data-a="apply">새 신문으로 바꾸기</button>' : ''}<button class="btn" data-a="keep">${x.status === 'ready' ? '지금 신문 그대로 두기' : '닫기'}</button></div>`);
-      m.body.querySelectorAll('.np-compare img').forEach((img) => { img.onerror = () => img.closest('figure').remove(); });
-      const ap = m.body.querySelector('[data-a=apply]');
-      if (ap) ap.onclick = async () => {
-        ap.disabled = true;
-        try { const y = await api(`/api/news/${encodeURIComponent(a.id)}/redraft/apply`, { method: 'POST' }); replaceLocal(y.current); toast('새 신문으로 바꿨어요 (되돌릴 수 있어요)'); reader(month, idx); } catch (e) { ap.disabled = false; toast(e.message); }
-      };
-      m.body.querySelector('[data-a=keep]').onclick = async () => { await api(`/api/news/${encodeURIComponent(a.id)}/redraft/discard`, { method: 'POST' }).catch(() => {}); reader(month, idx); };
-    }
-  }
   stand();
 }
