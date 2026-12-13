@@ -54,9 +54,9 @@ export async function openDiary({ onViewInShelf, onSaved, onReward } = {}) {
           <b>게스트 기록 안내</b><br>
           이 기록은 <b>지금 이 브라우저</b>의 게스트 세션에 저장돼요. 같은 브라우저에서 쿠키를 지우지 않으면(최대 180일) 다시 열 수 있어요.
           시크릿 창을 닫거나, 쿠키를 지우거나, 다른 기기·브라우저로 접속하면 다시 열 수 없어요.
-          <div class="row" style="margin-top:8px"><button class="btn btn-small btn-primary" id="d-confirm">알겠어요, 저장할게요</button></div>
         </div>
         <div class="row">
+          <button class="btn btn-primary" id="d-confirm" hidden>알겠어요, 저장할게요</button>
           <button class="btn btn-primary" id="d-save">저장하기</button>
           <button class="btn" id="d-view" hidden>📚 책장에서 보기</button>
         </div>
@@ -135,35 +135,49 @@ export async function openDiary({ onViewInShelf, onSaved, onReward } = {}) {
     setStatus(draft.saved ? '첨부를 지웠어요. 다른 사진이나 영상을 골라 주세요. (저장된 페이지는 다시 저장할 때 바뀌어요)' : '첨부를 지웠어요. 작성 중인 문장은 그대로예요.');
   });
 
-  async function save() {
+  // 저장 방식: 서버가 확인한 계정 상태로 정함 (정식 계정 = 바로 저장, 게스트 = 처음 한 번 안내 확인)
+  let saveInfo = null;
+  const loadSaveInfo = async () => { if (!saveInfo) saveInfo = (await api(`/api/diary/day/${today}`)).save; return saveInfo; };
+  const showNotice = (on) => {
+    $('#d-first').hidden = !on; $('#d-confirm').hidden = !on; $('#d-save').hidden = on;
+    if (on) $('#d-first').scrollIntoView({ block: 'nearest' });
+  };
+  async function save(ack = false) {
     const sentence = text.value.trim();
     if (!draft.videoId) return setStatus('사진이나 영상을 먼저 골라 주세요.', 'err');
     if (!sentence) { text.focus(); return setStatus('오늘의 한 문장을 적어 주세요.', 'err'); }
-    $('#d-save').disabled = true;
+    $('#d-save').disabled = true; $('#d-confirm').disabled = true;
     setStatus('저장하는 중…');
     try {
-      const r = await api(`/api/diary/day/${today}`, { method: 'PUT', body: { sentence, videoId: draft.videoId } });
+      const r = await api(`/api/diary/day/${today}`, { method: 'PUT', body: { sentence, videoId: draft.videoId, ...(ack ? { acknowledgeGuestNotice: true } : {}) } });
       draft.saved = r.entry; draft.sentence = r.entry.sentence;
-      store.del(`draft:${today}`); store.set('guestNoticeSeen', true);
+      if (r.save) saveInfo = r.save;
+      showNotice(false); // 안내를 확인하고 저장했으면 이제부터 일반 저장 버튼만
+      store.del(`draft:${today}`);
       setStatus(r.created ? '책장에 오늘의 한 장을 꽂았어요!' : '오늘의 페이지를 고쳐 저장했어요.', 'ok');
       $('#d-view').hidden = false; $('#d-save').textContent = '수정 저장하기';
       toast('저장 완료 — 책장에서 다시 볼 수 있어요 📚');
       if (r.created) onSaved?.(r.entry); // 새 기록이면 방 책장에 책등 하나가 색을 입음
       if (r.coins != null) onReward?.(r.reward, r.coins); // 그날 처음 저장했을 때만 보상 (수정은 reward 없음)
     } catch (e) {
+      if (e.data?.error === 'guest_notice') { saveInfo = e.data.save; setStatus(''); showNotice(true); return; }
       setStatus(`${e.message} 작성 중인 문장은 그대로 남아 있어요.`, 'err');
-    } finally { $('#d-save').disabled = false; }
+    } finally { $('#d-save').disabled = false; $('#d-confirm').disabled = false; }
   }
-  $('#d-save').addEventListener('click', () => {
-    if (!store.get('guestNoticeSeen', false) && !draft.saved) { $('#d-first').hidden = false; $('#d-first').scrollIntoView({ block: 'nearest' }); return; }
+  $('#d-save').addEventListener('click', async () => {
+    if (!draft.videoId) return setStatus('사진이나 영상을 먼저 골라 주세요.', 'err');
+    if (!text.value.trim()) { text.focus(); return setStatus('오늘의 한 문장을 적어 주세요.', 'err'); }
+    try { await loadSaveInfo(); } catch { /* 저장 요청에서 다시 확인 */ }
+    if (saveInfo?.guestNoticeNeeded) return showNotice(true); // 게스트의 첫 저장: 안내 + '알겠어요, 저장할게요'만
     save();
   });
-  $('#d-confirm').addEventListener('click', () => { $('#d-first').hidden = true; store.set('guestNoticeSeen', true); save(); });
+  $('#d-confirm').addEventListener('click', () => save(true));
   $('#d-view').addEventListener('click', () => { const e = draft.saved; m.close(); onViewInShelf?.(e.date.slice(0, 7), e.id); });
 
   // 오늘 이미 쓴 페이지가 있으면 불러와 수정할 수 있게 (그 사이 사용자가 고른 영상·문장은 덮어쓰지 않음)
   try {
-    const { entry } = await api(`/api/diary/day/${today}`);
+    const { entry, save: info } = await api(`/api/diary/day/${today}`);
+    saveInfo = info || null;
     if (entry) {
       if (!draft.saved || draft.saved.updatedAt <= entry.updatedAt) draft.saved = entry;
       if (!draft.videoId) { draft.videoId = entry.videoId; draft.videoUrl = entry.videoUrl; draft.mediaType = entry.mediaType; showVideo(entry.videoUrl); }

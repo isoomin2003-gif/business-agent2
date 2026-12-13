@@ -716,6 +716,23 @@ textarea#d-text { font-size: 18px; line-height: 1.8; }
 .rc-lead { font-size: 15px; line-height: 1.6; margin: 0 0 12px; }
 .rc-help { margin-top: 12px; font-size: 14px; line-height: 1.6; color: var(--muted); }
 .rc-help summary { cursor: pointer; color: var(--ink); }
+/* 복구 코드: 도트 느낌의 코드 상자 + 단계 표시 */
+.rc-code-box { background: var(--paper); color: var(--paper-ink); border: 2px solid #0e0a14; box-shadow: var(--shadow); border-radius: 4px; padding: 12px 14px; margin: 4px 0 12px; }
+.rc-notice { margin: 0 0 10px; font-size: 14px; line-height: 1.6; word-break: keep-all; }
+.rc-code { display: block; font-family: var(--font-pixel); font-size: clamp(13px, 3.7vw, 21px); letter-spacing: .04em; white-space: nowrap; text-align: center; padding: 10px 6px; background: #fffaf0;
+  border: 2px dashed #a2481f; color: #3b2a22; user-select: all; overflow-x: auto; }
+.rc-code-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 10px; }
+.rc-code-actions .btn { background: #fff3d6; color: var(--paper-ink); }
+.rc-check { display: flex; align-items: center; gap: 8px; font-size: 14px; margin: 0 0 12px; cursor: pointer; }
+.rc-check input { width: 18px; height: 18px; accent-color: var(--accent); }
+.rc-hint { font-size: 13.5px; margin: 2px 0 0; }
+.rc-ok { font-family: var(--font-pixel); color: var(--green); font-size: 16px; margin: 4px 0 8px; }
+.rc-steps { list-style: none; display: flex; gap: 4px; padding: 0; margin: 0 0 14px; font-family: var(--font-pixel); font-size: 11px; color: var(--muted); }
+.rc-steps li { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; word-break: keep-all; }
+.rc-steps li span { width: 24px; height: 24px; display: grid; place-items: center; border: 2px solid var(--border); background: var(--panel); border-radius: 3px; font-size: 12px; }
+.rc-steps li.done span { background: var(--green); color: #12301f; border-color: #0e0a14; }
+.rc-steps li.on { color: var(--accent); }
+.rc-steps li.on span { background: var(--accent); color: var(--accent-ink); border-color: #0e0a14; box-shadow: 0 2px 0 #0e0a14; }
 .profile-modal { width: min(360px, 100%); }
 .friends-modal { width: min(480px, 100%); }
 .fr-sec { margin: 0 0 14px; }

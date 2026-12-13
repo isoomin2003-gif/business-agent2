@@ -12,7 +12,7 @@ import { wishRouter } from './wishes.js';
 import { chatRouter } from './chat.js';
 import { shopRouter } from './shop.js';
 import { friendsRouter } from './friends.js';
-import { recoveryRouter } from './recovery.js';
+import { recoveryRouter, issueRecoveryCode } from './recovery.js';
 import { skyRouter, startSkyPrefetch } from './sky.js';
 import { newsRouter, startNewsScheduler, catchUp } from './news.js';
 import { setNow, resetClock, now as clockNow } from './kst.js';
@@ -100,7 +100,8 @@ app.post('/api/account/register', express.json(), requireUser, wrap(async (req, 
     throw e;
   }
   renameLive(req.user.id, nickname);
-  res.json({ user: { ...req.user, nickname, registered: true } });
+  const recoveryCode = await issueRecoveryCode(req.user.id); // 비밀번호를 잊었을 때 쓸 복구 코드 (원문은 이번 응답에서 한 번만)
+  res.json({ user: { ...req.user, nickname, registered: true }, recoveryCode });
 }));
 
 // 비밀번호 대입 방지: 같은 IP 또는 같은 닉네임으로 15분에 10번 틀리면 잠시 막음

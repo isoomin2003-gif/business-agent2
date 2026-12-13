@@ -37,13 +37,14 @@ async function account(nick, { diary = true } = {}) {
   const nickname = `${nick}${++seq}`;
   const reg = await call('/api/account/register', { nickname, password: 'password-1', passwordConfirm: 'password-1' });
   assert.equal(reg.status, 200, JSON.stringify(reg.body));
+  const recoveryCode = reg.body.recoveryCode;
   const me = (await call('/api/me')).body.user;
   if (diary) {
     await clock('2026-12-10T03:00:00Z');
     const v = await call('/api/videos/sample', { sampleId: 'rain' });
     await call('/api/diary/day/2026-12-10', { sentence: '오늘의 한 문장', videoId: v.body.videoId }, 'PUT');
   }
-  const a = { id: me.id, nickname, call, get cookie() { return cookie; } };
+  const a = { id: me.id, nickname, call, recoveryCode, get cookie() { return cookie; } };
   a.join = async (place) => {
     const s = ioc(BASE, { extraHeaders: { cookie }, transports: ['websocket'] });
     sockets.push(s);
@@ -162,66 +163,103 @@ test('친구에게 선물: 오프라인이어도 보관함에, 다음 접속 때
   assert.ok((await b.call('/api/shop')).body.owned.includes('m12-xmas-scarf'));
 });
 
-test('비밀번호 재설정: 복구 이메일 등록(지금 비밀번호 확인)·인증 → 메일 링크 → 새 비밀번호로 로그인, 기록·코인·친구·보관함 그대로', async () => {
+const post = (p, body, cookie) => fetch(BASE + p, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null), cookie: r.headers.get('set-cookie') }));
+
+test('복구 코드: 가입할 때 발급(원문 저장 안 함) → 닉네임+코드로 본인 확인 → 새 비밀번호, 쓴 코드는 무효·새 코드, 모든 세션 만료, 기록·코인·친구·보관함 그대로', async () => {
   await clock('2026-12-10T03:00:00Z');
   const a = await account('잊은사람'), f = await account('그친구');
+  assert.match(a.recoveryCode, /^[A-HJKMNP-TV-Z2-9]{4}(-[A-HJKMNP-TV-Z2-9]{4}){4}$/);
+  assert.notEqual(a.recoveryCode, f.recoveryCode);
   await a.join('park'); await f.join('park');
   await a.call('/api/friends/request', { userId: f.id });
   await f.call('/api/friends/respond', { userId: a.id, accept: true });
   await a.call('/api/shop/checkout', { orderId: `r${Date.now()}`, items: ['cap'] });
   await a.leave(); await f.leave();
-  const mails = async () => (await (await fetch(`${BASE}/api/test/outbox`)).json()).mails;
-  const email = `forgot${seq}@example.com`;
-  // 지금 비밀번호가 틀리면 등록 불가
-  assert.equal((await a.call('/api/account/email', { email, password: 'wrong-pass' })).status, 403);
-  assert.equal((await a.call('/api/account/email', { email, password: 'password-1' })).status, 200);
-  const vmail = (await mails()).filter((m) => m.to === email).pop();
-  const vtoken = vmail.text.match(/verify=([A-Za-z0-9_-]+)/)[1];
-  assert.equal((await fetch(`${BASE}/api/account/email/verify`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: vtoken }) })).status, 200);
-  assert.equal((await fetch(`${BASE}/api/account/email/verify`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: vtoken }) })).status, 400); // 한 번만
-  assert.equal((await a.call('/api/account/email')).body.email, email);
-  // 로그아웃 후 '비밀번호를 잊으셨나요?' — 있는 주소·없는 주소 모두 같은 안내
-  await a.call('/api/account/logout', {});
-  const post = (p, body) => fetch(BASE + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() }));
-  const yes = await post('/api/account/password/forgot', { email });
-  const no = await post('/api/account/password/forgot', { email: 'nobody@example.com' });
-  assert.equal(yes.body.message, '입력한 주소로 가입한 계정이 있으면 재설정 메일을 보내드려요.');
-  assert.equal(no.body.message, yes.body.message);
-  assert.equal((await mails()).filter((m) => m.to === 'nobody@example.com').length, 0);
-  // 1분 안에 다시 요청해도 메일은 한 통만
-  await post('/api/account/password/forgot', { email });
-  const resets = (await mails()).filter((m) => m.to === email && /재설정/.test(m.subject));
-  assert.equal(resets.length, 1);
-  const token = resets[0].text.match(/reset=([A-Za-z0-9_-]+)/)[1];
-  assert.equal((await fetch(`${BASE}/api/account/password/reset?token=${token}`)).status, 200);
-  assert.equal((await post('/api/account/password/reset', { token, password: 'new-pass-22', passwordConfirm: 'other' })).status, 400); // 확인 불일치
-  const done = await post('/api/account/password/reset', { token, password: 'new-pass-22', passwordConfirm: 'new-pass-22' });
+  // DB에는 원문이 없음
+  const { DatabaseSync } = await import('node:sqlite');
+  const d = new DatabaseSync(path.join(dataDir, 'haru.sqlite'));
+  const row = d.prepare('SELECT recovery_code_hash FROM users WHERE id = ?').get(a.id); d.close();
+  assert.match(row.recovery_code_hash, /^scrypt:/); assert.ok(!row.recovery_code_hash.includes(a.recoveryCode.replace(/-/g, '')));
+  assert.equal((await a.call('/api/account/security')).body.hasRecoveryCode, true);
+  const oldCookie = a.cookie;
+  // 닉네임만·틀린 코드로는 안 됨 (없는 닉네임도 같은 안내)
+  assert.equal((await post('/api/account/recover/verify', { nickname: a.nickname })).status, 400);
+  const bad = await post('/api/account/recover/verify', { nickname: a.nickname, code: 'AAAA-AAAA-AAAA-AAAA-AAAA' });
+  const none = await post('/api/account/recover/verify', { nickname: '없는사람999', code: a.recoveryCode });
+  assert.equal(bad.status, 401); assert.equal(none.body.message, bad.body.message);
+  assert.equal((await post('/api/account/recover/reset', { nickname: a.nickname, password: 'x-pass-123', passwordConfirm: 'x-pass-123' })).status, 400); // 확인 표 없이
+  // 소문자·공백으로 적어도 됨
+  const ok = await post('/api/account/recover/verify', { nickname: a.nickname, code: ` ${a.recoveryCode.toLowerCase().replace(/-/g, ' ')} ` });
+  assert.equal(ok.status, 200); assert.equal(ok.body.nickname, a.nickname);
+  assert.equal((await post('/api/account/recover/reset', { ticket: ok.body.ticket, password: 'new-pass-22', passwordConfirm: 'other' })).status, 400); // 확인 불일치
+  const v2 = await post('/api/account/recover/verify', { nickname: a.nickname, code: a.recoveryCode });
+  const done = await post('/api/account/recover/reset', { ticket: v2.body.ticket, password: 'new-pass-22', passwordConfirm: 'new-pass-22' });
   assert.equal(done.status, 200); assert.equal(done.body.nickname, a.nickname);
-  assert.equal((await post('/api/account/password/reset', { token, password: 'again-pass-3', passwordConfirm: 'again-pass-3' })).status, 400); // 한 번만
-  // 예전 비밀번호는 안 되고, 새 비밀번호로 로그인 → 같은 계정
+  assert.ok(done.body.recoveryCode && done.body.recoveryCode !== a.recoveryCode); // 새 코드
+  assert.equal((await post('/api/account/recover/reset', { ticket: v2.body.ticket, password: 'again-pass-3', passwordConfirm: 'again-pass-3' })).status, 400); // 확인 표는 한 번만
+  assert.equal((await post('/api/account/recover/verify', { nickname: a.nickname, code: a.recoveryCode })).status, 401); // 쓴 코드는 무효
+  // 기존 세션 만료
+  assert.equal((await (await fetch(`${BASE}/api/me`, { headers: { cookie: oldCookie } })).json()).user, null);
+  // 예전 비밀번호는 안 되고, 새 비밀번호로 로그인 → 같은 계정, 기록 그대로
   assert.equal((await post('/api/account/login', { nickname: a.nickname, password: 'password-1' })).status, 401);
-  const login = await fetch(`${BASE}/api/account/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nickname: a.nickname, password: 'new-pass-22' }) });
+  const login = await post('/api/account/login', { nickname: a.nickname, password: 'new-pass-22' });
   assert.equal(login.status, 200);
-  const cookie = login.headers.get('set-cookie').split(';')[0];
+  const cookie = login.cookie.split(';')[0];
   const get = (p) => fetch(BASE + p, { headers: { cookie } }).then((r) => r.json());
   assert.equal((await get('/api/me')).user.id, a.id);
-  assert.equal((await get('/api/diary/month/2026-12')).entries.length, 1); // 다이어리
+  assert.equal((await get('/api/diary/month/2026-12')).entries.length, 1);
   const shop = await get('/api/shop');
-  assert.equal(shop.coins, 7); assert.ok(shop.owned.includes('cap')); // 코인·보관함
-  assert.deepEqual((await get('/api/friends')).friends.map((x) => x.userId), [f.id]); // 친구
-  // 만료: 30분 지난 링크는 안 됨
-  await post('/api/account/password/forgot', { email }); // 1분 제한 안 → 메일 없음
-  await clock('2026-12-10T03:02:00Z');
-  await post('/api/account/password/forgot', { email });
-  const t2 = (await mails()).filter((m) => m.to === email && /재설정/.test(m.subject)).pop().text.match(/reset=([A-Za-z0-9_-]+)/)[1];
-  assert.notEqual(t2, token);
-  await clock('2026-12-10T03:40:00Z');
-  assert.equal((await post('/api/account/password/reset', { token: t2, password: 'late-pass-1', passwordConfirm: 'late-pass-1' })).status, 400);
+  assert.equal(shop.coins, 7); assert.ok(shop.owned.includes('cap'));
+  assert.deepEqual((await get('/api/friends')).friends.map((x) => x.userId), [f.id]);
+  // 새 코드로는 다시 확인 가능
+  assert.equal((await post('/api/account/recover/verify', { nickname: a.nickname, code: done.body.recoveryCode })).status, 200);
 });
 
-test('복구 이메일이 없는 계정은 메일이 가지 않고, 닉네임만으로는 재설정할 수 없음', async () => {
-  const a = await account('메일없음', { diary: false });
-  const r = await fetch(`${BASE}/api/account/password/forgot`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: a.nickname }) });
-  assert.equal(r.status, 400); // 이메일 형식만
-  assert.equal((await fetch(`${BASE}/api/account/password/reset`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nickname: a.nickname, password: 'x-pass-123', passwordConfirm: 'x-pass-123' }) })).status, 400);
+test('복구 시도 제한: 같은 닉네임으로 15분에 5번 틀리면 맞는 코드도 잠시 막힘', async () => {
+  const a = await account('막힘', { diary: false });
+  for (let i = 0; i < 5; i++) assert.equal((await post('/api/account/recover/verify', { nickname: a.nickname, code: `WRONG-CODE-${i}` })).status, 401);
+  assert.equal((await post('/api/account/recover/verify', { nickname: a.nickname, code: a.recoveryCode })).status, 429);
+});
+
+test('계정 설정: 비밀번호 변경(지금 비밀번호 확인, 다른 기기 로그인 끝냄)·복구 코드 재발급(이전 코드 무효), 게스트는 불가', async () => {
+  const a = await account('설정', { diary: false });
+  const other = await post('/api/account/login', { nickname: a.nickname, password: 'password-1' });
+  const otherCookie = other.cookie.split(';')[0];
+  assert.equal((await a.call('/api/account/password', { currentPassword: 'wrong-1234', password: 'changed-11', passwordConfirm: 'changed-11' })).status, 403);
+  assert.equal((await a.call('/api/account/password', { currentPassword: 'password-1', password: 'changed-11', passwordConfirm: 'changed-11' })).status, 200);
+  assert.ok((await a.call('/api/me')).body.user); // 이 브라우저는 그대로
+  assert.equal((await (await fetch(`${BASE}/api/me`, { headers: { cookie: otherCookie } })).json()).user, null); // 다른 곳은 로그아웃
+  assert.equal((await a.call('/api/account/recovery-code', { password: 'password-1' })).status, 403);
+  const re = await a.call('/api/account/recovery-code', { password: 'changed-11' });
+  assert.equal(re.status, 200); assert.notEqual(re.body.recoveryCode, a.recoveryCode);
+  assert.equal((await post('/api/account/recover/verify', { nickname: a.nickname, code: a.recoveryCode })).status, 401);
+  assert.equal((await post('/api/account/recover/verify', { nickname: a.nickname, code: re.body.recoveryCode })).status, 200);
+  const g = await fetch(`${BASE}/api/guest`, { method: 'POST' }); const gc = g.headers.get('set-cookie').split(';')[0];
+  assert.equal((await post('/api/account/recovery-code', { password: 'x' }, gc)).status, 400);
+  // 이메일 복구 API는 없음
+  assert.equal((await post('/api/account/password/forgot', { email: 'a@b.cd' })).status, 404);
+  assert.equal((await post('/api/account/email', { email: 'a@b.cd', password: 'x' }, gc)).status, 404);
+});
+
+test('다이어리 저장 방식: 서버의 계정 상태로 — 게스트는 첫 저장에 안내 확인 필요, 확인 후엔 일반 저장 / 정식 계정은 안내 없이 바로', async () => {
+  await clock('2026-12-11T03:00:00Z');
+  const g = await fetch(`${BASE}/api/guest`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nickname: '정식처럼보이는이름' }) });
+  const gc = g.headers.get('set-cookie').split(';')[0];
+  const gcall = (p, body, method) => fetch(BASE + p, { method: method || (body ? 'POST' : 'GET'), headers: { cookie: gc, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).then(async (r) => ({ status: r.status, body: await r.json() }));
+  assert.deepEqual((await gcall('/api/diary/day/2026-12-11')).body.save, { mode: 'guest', guestNoticeNeeded: true });
+  const v = await gcall('/api/videos/sample', { sampleId: 'rain' });
+  const first = await gcall('/api/diary/day/2026-12-11', { sentence: '첫 기록', videoId: v.body.videoId }, 'PUT');
+  assert.equal(first.status, 409); assert.equal(first.body.error, 'guest_notice');
+  const ok = await gcall('/api/diary/day/2026-12-11', { sentence: '첫 기록', videoId: v.body.videoId, acknowledgeGuestNotice: true }, 'PUT');
+  assert.equal(ok.status, 200); assert.equal(ok.body.save.guestNoticeNeeded, false);
+  assert.equal((await gcall('/api/diary/day/2026-12-11', { sentence: '고친 기록', videoId: v.body.videoId }, 'PUT')).status, 200);
+  // 정식 계정: 가입한 브라우저와 다른 브라우저(새 로그인) 모두 안내 없이 한 번에
+  const a = await account('바로저장', { diary: false });
+  assert.deepEqual((await a.call('/api/diary/day/2026-12-11')).body.save, { mode: 'account', guestNoticeNeeded: false });
+  const lg = await post('/api/account/login', { nickname: a.nickname, password: 'password-1' });
+  const lc = lg.cookie.split(';')[0];
+  const lcall = (p, body, method) => fetch(BASE + p, { method: method || (body ? 'POST' : 'GET'), headers: { cookie: lc, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).then(async (r) => ({ status: r.status, body: await r.json() }));
+  const v2 = await lcall('/api/videos/sample', { sampleId: 'rain' });
+  const saved = await lcall('/api/diary/day/2026-12-11', { sentence: '바로 저장', videoId: v2.body.videoId }, 'PUT');
+  assert.equal(saved.status, 200); assert.equal(saved.body.save.mode, 'account');
 });

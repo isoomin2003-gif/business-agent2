@@ -21,7 +21,7 @@ import { openManual } from './ui/manual.js';
 import { shopState, loadShopState, setShopState, onShopState, openDisplay, openCounter, openBought, openGifted, openBag } from './ui/shop.js';
 import { openProfile, openFriends } from './ui/friends.js';
 import { initWhisper, requestWhisper } from './ui/whisper.js';
-import { openForgot, openReset, openRecoveryEmail, handleVerifyLink } from './ui/recovery.js';
+import { openForgot, showRecoveryCode, openChangePassword, openRecoveryCodeIssue } from './ui/recovery.js';
 import { iconSvg } from './render/icons.js';
 import { radio } from './audio/radio.js';
 import * as amb from './audio/ambience.js';
@@ -82,7 +82,7 @@ function paintAccount() {
   $('#signup-link').hidden = !!user;
 }
 
-/** 계정 설정: 계정 상태 + 로그아웃 · 복구 이메일 · 계정 만들기 · 다른 계정으로 로그인 */
+/** 계정 설정: 계정 상태 + 비밀번호 변경 · 복구 코드 발급 · 로그아웃 · 계정 만들기 · 다른 계정으로 로그인 */
 function openAccountSettings() {
   const reg = !!user?.registered;
   const m = openModal({
@@ -91,12 +91,13 @@ function openAccountSettings() {
       : user ? `<b>임시 게스트</b> · ${esc(user.nickname)}<br><span class="muted">설치나 회원가입 없이 쓰는 중이에요. 다른 브라우저에서도 내 방에 들어오려면 <b>내 계정 만들기</b>로 비밀번호를 정해 두세요. 지금까지의 기록은 그대로 이어져요.</span>`
         : '<span class="muted">아직 계정이 없어요. 바로 시작하면 임시 닉네임으로 체험할 수 있어요.</span>'}</p>
       <div class="set-list">${reg
-        ? '<button class="btn" data-recovery>복구 이메일</button><button class="btn" data-logout>로그아웃</button>'
+        ? '<button class="btn" data-password>비밀번호 변경</button><button class="btn" data-recovery>복구 코드 재발급</button><button class="btn" data-logout>로그아웃</button>'
         : '<button class="btn btn-primary" data-create>내 계정 만들기</button><button class="btn" data-login>로그인</button>'}</div>`,
   });
   m.$('[data-create]')?.addEventListener('click', () => { m.close(); openCreateAccount(); });
   m.$('[data-login]')?.addEventListener('click', () => { m.close(); openLogin(); });
-  m.$('[data-recovery]')?.addEventListener('click', () => { m.close(); openRecoveryEmail(); });
+  m.$('[data-password]')?.addEventListener('click', () => { m.close(); openChangePassword(); });
+  m.$('[data-recovery]')?.addEventListener('click', () => { m.close(); openRecoveryCodeIssue(user?.nickname); });
   m.$('[data-logout]')?.addEventListener('click', (e) => { e.currentTarget.disabled = true; logout(); });
   return m;
 }
@@ -139,7 +140,7 @@ function openCreateAccount() {
       ${accountForm(`<label>닉네임 (다른 사람과 겹치지 않는 이름, 최대 12자)<input name="nickname" maxlength="24" autocomplete="username" required></label>
         <label>비밀번호 (8자 이상)<input name="password" type="password" maxlength="64" autocomplete="new-password" required></label>
         <label>비밀번호 확인<input name="passwordConfirm" type="password" maxlength="64" autocomplete="new-password" required></label>
-        <label>복구 이메일 (선택 · 비밀번호를 잊었을 때 재설정 메일을 받을 주소)<input name="email" type="email" maxlength="254" autocomplete="email" placeholder="example@mail.com"></label>`, '계정 만들기')}`,
+        <p class="muted rc-hint">계정을 만들면 비밀번호를 잊었을 때 쓸 <b>복구 코드</b>를 바로 드려요.</p>`, '계정 만들기')}`,
   });
   const f = m.$('form'), st = m.$('[data-status]');
   f.nickname.value = user?.nickname || pendingNick || '';
@@ -155,13 +156,12 @@ function openCreateAccount() {
       user = { ...user, ...r.user };
       showNick(user.nickname); paintAccount();
       $('#start-btn').textContent = '내 방으로 들어가기';
-      const email = f.email.value.trim();
       m.close();
       nickMsg('정식 계정이 되었어요. 지금까지의 기록은 그대로예요.');
-      if (email) { // 방금 정한 비밀번호로 확인해 복구 이메일 인증 메일 보내기
-        try { const r = await api('/api/account/email', { method: 'POST', body: { email, password } }); toast(r.sent === false ? '복구 이메일 인증 메일을 보내지 못했어요. 홈의 ‘복구 이메일’에서 다시 시도해 주세요.' : `${r.pending}로 인증 메일을 보냈어요. 메일의 링크를 누르면 복구 이메일로 등록돼요. (스팸함도 확인)`, 6000); } catch (err) { toast(`복구 이메일: ${err.message}`, 6000); }
-      }
-      showAvatarMaker({ first: true }); // 처음 방에 들어가기 전에 내 아바타 만들기
+      // 복구 코드: 원문은 지금 한 번만 → 복사·파일 저장 후 '보관했어요'를 눌러야 다음(아바타 만들기)으로
+      const next = () => showAvatarMaker({ first: true }); // 처음 방에 들어가기 전에 내 아바타 만들기
+      if (r.recoveryCode) showRecoveryCode(r.recoveryCode, { nickname: user.nickname, title: '복구 코드 발급', lead: `<b>${esc(user.nickname)}</b> 님, 정식 계정이 되었어요.`, doneLabel: '보관했어요, 계속하기', onDone: next });
+      else next();
     } catch (err) {
       st.textContent = err.message; st.className = 'status err';
       if (err.data?.error === 'taken') f.nickname.focus();
@@ -181,7 +181,7 @@ function openLogin({ nickname = '', notice = '' } = {}) {
   const f = m.$('form'), st = m.$('[data-status]');
   if (notice) { st.textContent = notice; st.className = 'status ok'; }
   if (nickname) { f.nickname.value = nickname; f.password.focus(); } else f.nickname.focus();
-  m.$('[data-forgot]').addEventListener('click', () => { m.close(); openForgot({ onBack: () => openLogin() }); });
+  m.$('[data-forgot]').addEventListener('click', () => { const n = f.nickname.value.trim(); m.close(); openForgot({ nickname: n, onBack: () => openLogin({ nickname: n }), onDone: (nickname) => openLogin({ nickname, notice: '새 비밀번호로 로그인해 주세요.' }) }); });
   f.addEventListener('submit', async (e) => {
     e.preventDefault();
     m.$('[data-submit]').disabled = true; st.textContent = ''; st.className = 'status';
@@ -263,7 +263,8 @@ async function boot() {
   $('#login-link').addEventListener('click', () => openLogin());
   $('#signup-link').addEventListener('click', openCreateAccount);
   $('#profile-edit').addEventListener('click', openProfileEdit);
-  handleUrlLinks();
+  // 예전 메일 링크(?reset= · ?verify=)로 들어와도 주소에 토큰이 남지 않게 (이메일 복구는 없어짐)
+  if (/[?&](reset|verify)=/.test(location.search)) history.replaceState(null, '', '/');
   net.onConnect(() => { if (gameReady) onReconnect(); });
   net.connect();
   paintMini($('#av-mini'), null);
@@ -540,16 +541,6 @@ function showGifts(gifts) {
 }
 /** 접속하지 않은 동안 받은 선물 (로그인·입장 때 한 번) */
 async function checkGifts() { try { showGifts((await api('/api/gifts/unseen')).gifts); } catch { /* */ } }
-
-// ───────────── 메일 링크 (비밀번호 재설정 · 복구 이메일 인증) ─────────────
-function handleUrlLinks() {
-  const q = new URLSearchParams(location.search);
-  const reset = q.get('reset'), verify = q.get('verify');
-  if (!reset && !verify) return;
-  history.replaceState(null, '', '/'); // 주소창·기록에 토큰이 남지 않게
-  if (reset) openReset(reset, { onDone: (nickname) => openLogin({ nickname, notice: '새 비밀번호로 로그인해 주세요.' }) });
-  else handleVerifyLink(verify);
-}
 
 // ───────────── 야외 (옥상 / 공원) ─────────────
 const toEntity = (p) => ({

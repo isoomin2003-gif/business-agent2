@@ -56,7 +56,7 @@ test('다이어리와 영상은 작성자만 볼 수 있다', async () => {
   const a = await guest(), b = await guest();
   const v = await a.call('/api/videos/sample', { method: 'POST', body: JSON.stringify({ sampleId: 'sunset' }) });
   assert.equal(v.status, 200);
-  const saved = await a.call(`/api/diary/day/${today}`, { method: 'PUT', body: JSON.stringify({ sentence: '비밀 문장', videoId: v.body.videoId }) });
+  const saved = await a.call(`/api/diary/day/${today}`, { method: 'PUT', body: JSON.stringify({ acknowledgeGuestNotice: true, sentence: '비밀 문장', videoId: v.body.videoId }) });
   assert.equal(saved.status, 200);
   assert.equal((await a.call(`/api/diary/month/${today.slice(0, 7)}`)).body.entries.length, 1);
   assert.equal((await b.call(`/api/diary/month/${today.slice(0, 7)}`)).body.entries.length, 0);
@@ -64,15 +64,15 @@ test('다이어리와 영상은 작성자만 볼 수 있다', async () => {
   assert.equal((await fetch(BASE + v.body.url, { headers: { cookie: b.cookie } })).status, 404);
   assert.equal((await fetch(BASE + v.body.url)).status, 401);
   // 다른 사람의 영상 ID로 저장 시도도 거부
-  const steal = await b.call(`/api/diary/day/${today}`, { method: 'PUT', body: JSON.stringify({ sentence: 'x', videoId: v.body.videoId }) });
+  const steal = await b.call(`/api/diary/day/${today}`, { method: 'PUT', body: JSON.stringify({ acknowledgeGuestNotice: true, sentence: 'x', videoId: v.body.videoId }) });
   assert.equal(steal.status, 400);
 });
 
 test('하루 한 페이지: 같은 날 다시 저장하면 수정된다', async () => {
   const a = await guest();
   const v = await a.call('/api/videos/sample', { method: 'POST', body: JSON.stringify({ sampleId: 'rain' }) });
-  const first = await a.call(`/api/diary/day/${today}`, { method: 'PUT', body: JSON.stringify({ sentence: '첫 문장', videoId: v.body.videoId }) });
-  const second = await a.call(`/api/diary/day/${today}`, { method: 'PUT', body: JSON.stringify({ sentence: '고친 문장', videoId: v.body.videoId }) });
+  const first = await a.call(`/api/diary/day/${today}`, { method: 'PUT', body: JSON.stringify({ acknowledgeGuestNotice: true, sentence: '첫 문장', videoId: v.body.videoId }) });
+  const second = await a.call(`/api/diary/day/${today}`, { method: 'PUT', body: JSON.stringify({ acknowledgeGuestNotice: true, sentence: '고친 문장', videoId: v.body.videoId }) });
   assert.equal(first.body.created, true);
   assert.equal(second.body.created, false);
   assert.equal((await a.call('/api/diary/months')).body.months[0].count, 1);
@@ -163,7 +163,7 @@ test('기억 찾기: 키가 없으면 no_key 상태로 검색 결과만 돌려�
 test('삭제: 내 일기·소원만 지울 수 있고, 일기를 지우면 영상도 열리지 않는다', async () => {
   const a = await guest(), b = await guest();
   const v = await a.call('/api/videos/sample', { method: 'POST', body: JSON.stringify({ sampleId: 'fireworks' }) });
-  const saved = await a.call(`/api/diary/day/${today}`, { method: 'PUT', body: JSON.stringify({ sentence: '지울 문장', videoId: v.body.videoId }) });
+  const saved = await a.call(`/api/diary/day/${today}`, { method: 'PUT', body: JSON.stringify({ acknowledgeGuestNotice: true, sentence: '지울 문장', videoId: v.body.videoId }) });
   const id = saved.body.entry.id;
   // 다른 사람은 지울 수 없음
   assert.equal((await b.call(`/api/diary/entry/${id}`, { method: 'DELETE' })).status, 404);
@@ -175,7 +175,7 @@ test('삭제: 내 일기·소원만 지울 수 있고, 일기를 지우면 영�
   assert.deepEqual((await a.call('/api/diary/months')).body.months, []);
   // 같은 날 다시 쓸 수 있음
   const v2 = await a.call('/api/videos/sample', { method: 'POST', body: JSON.stringify({ sampleId: 'rain' }) });
-  assert.equal((await a.call(`/api/diary/day/${today}`, { method: 'PUT', body: JSON.stringify({ sentence: '다시 쓴 문장', videoId: v2.body.videoId }) })).body.created, true);
+  assert.equal((await a.call(`/api/diary/day/${today}`, { method: 'PUT', body: JSON.stringify({ acknowledgeGuestNotice: true, sentence: '다시 쓴 문장', videoId: v2.body.videoId }) })).body.created, true);
 
   // 소원: 공원에서 나무에 건 뒤, 다른 사람의 응원이 있어도 작성자는 지울 수 있음
   const sa = await sock(a.cookie);
@@ -195,7 +195,7 @@ test('닉네임: 현재 게스트 이름만 바뀌고 일기는 그대로, 옥�
   assert.equal((await res.json()).user.nickname, '새벽 산책자');
   const a = await guest(), b = await guest();
   const v = await a.call('/api/videos/sample', { method: 'POST', body: JSON.stringify({ sampleId: 'sunset' }) });
-  await a.call(`/api/diary/day/${today}`, { method: 'PUT', body: JSON.stringify({ sentence: '이름이 바뀌어도 남는 일기', videoId: v.body.videoId }) });
+  await a.call(`/api/diary/day/${today}`, { method: 'PUT', body: JSON.stringify({ acknowledgeGuestNotice: true, sentence: '이름이 바뀌어도 남는 일기', videoId: v.body.videoId }) });
   const sa = await sock(a.cookie), sb = await sock(b.cookie);
   await emit(sa, 'join', { place: 'rooftop' });
   const joined = await emit(sb, 'join', { place: 'rooftop' });
@@ -229,7 +229,7 @@ test('사진 일기: 사진+한 문장 저장, 주인만 열람, 같은 날 영�
   assert.equal(bad.status, 400); // 형식 이름만 사진인 파일은 거절
   const p = await up(png, 'image/png', 'today.png');
   assert.equal(p.status, 200); assert.equal(p.body.mediaType, 'photo');
-  const saved = await a.call(`/api/diary/day/${today}`, { method: 'PUT', body: JSON.stringify({ sentence: '사진으로 남긴 하루', videoId: p.body.videoId }) });
+  const saved = await a.call(`/api/diary/day/${today}`, { method: 'PUT', body: JSON.stringify({ acknowledgeGuestNotice: true, sentence: '사진으로 남긴 하루', videoId: p.body.videoId }) });
   assert.equal(saved.body.created, true); assert.equal(saved.body.entry.mediaType, 'photo');
   const img = await fetch(BASE + p.body.url, { headers: { cookie: a.cookie } });
   assert.equal(img.status, 200); assert.match(img.headers.get('content-type'), /image\/png/);
@@ -239,7 +239,7 @@ test('사진 일기: 사진+한 문장 저장, 주인만 열람, 같은 날 영�
   assert.equal(month[0].mediaType, 'photo');
   // 같은 날 영상으로 교체 → 수정(created false), 기록 수(책장 색)는 그대로 1
   const v = await a.call('/api/videos/sample', { method: 'POST', body: JSON.stringify({ sampleId: 'rain' }) });
-  const again = await a.call(`/api/diary/day/${today}`, { method: 'PUT', body: JSON.stringify({ sentence: '사진으로 남긴 하루', videoId: v.body.videoId }) });
+  const again = await a.call(`/api/diary/day/${today}`, { method: 'PUT', body: JSON.stringify({ acknowledgeGuestNotice: true, sentence: '사진으로 남긴 하루', videoId: v.body.videoId }) });
   assert.equal(again.body.created, false); assert.equal(again.body.entry.mediaType, 'video');
   assert.equal((await a.call('/api/diary/months')).body.months[0].count, 1);
   assert.equal((await fetch(BASE + p.body.url, { headers: { cookie: a.cookie } })).status, 404); // 바꾸기 전 사진은 지워짐

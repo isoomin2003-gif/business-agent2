@@ -136,9 +136,21 @@ diaryRouter.delete('/videos/:id', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// 저장 화면을 고르는 기준: 서버가 확인한 실제 계정 상태 (닉네임 모양이나 브라우저 저장 기록과 상관없음)
+//  - 정식 계정: 안내 없이 '저장하기' 한 번에 저장 (어느 기기·브라우저에서 로그인해도 같음)
+//  - 게스트: 처음 저장할 때만 '게스트 기록 안내'를 확인해야 저장. 확인하고 저장한 뒤로는 그 게스트 계정에서 일반 저장
+//    (예전에 이미 일기를 저장해 본 게스트는 그때 안내를 본 것으로 봄)
+async function saveMode(userId, registered) {
+  if (registered) return { mode: 'account', guestNoticeNeeded: false };
+  const u = await getDb().get('SELECT guest_notice_at FROM users WHERE id = ?', [userId]);
+  if (u?.guest_notice_at) return { mode: 'guest', guestNoticeNeeded: false };
+  const any = await getDb().get('SELECT 1 AS x FROM diary_entries WHERE user_id = ? LIMIT 1', [userId]);
+  return { mode: 'guest', guestNoticeNeeded: !any };
+}
+
 diaryRouter.get('/diary/day/:date', wrap(async (req, res) => {
   const r = await getDb().get(`${ENTRY_SQL} WHERE d.user_id = ? AND d.entry_date = ?`, [req.user.id, String(req.params.date)]);
-  res.json({ entry: r ? entryJson(r) : null });
+  res.json({ entry: r ? entryJson(r) : null, save: await saveMode(req.user.id, req.user.registered) });
 }));
 
 diaryRouter.put('/diary/day/:date', express.json(), wrap(async (req, res) => {
@@ -149,6 +161,8 @@ diaryRouter.put('/diary/day/:date', express.json(), wrap(async (req, res) => {
   if (!sentence) return res.status(400).json({ error: 'empty_sentence', message: '한 문장을 적어 주세요.' });
   if ([...sentence].length > MAX_SENTENCE) return res.status(400).json({ error: 'too_long', message: `문장은 ${MAX_SENTENCE}자까지 적을 수 있어요.` });
   const db = getDb();
+  const mode = await saveMode(req.user.id, req.user.registered);
+  if (mode.guestNoticeNeeded && req.body?.acknowledgeGuestNotice !== true) return res.status(409).json({ error: 'guest_notice', message: '게스트 기록 안내를 확인한 뒤 저장할 수 있어요.', save: mode });
   const v = await db.get('SELECT id FROM videos WHERE id = ? AND user_id = ?', [videoId, req.user.id]);
   if (!v) return res.status(400).json({ error: 'no_video', message: '사진이나 영상을 먼저 골라 주세요.' });
   const prev = await db.get('SELECT * FROM diary_entries WHERE user_id = ? AND entry_date = ?', [req.user.id, date]);
@@ -160,12 +174,13 @@ diaryRouter.put('/diary/day/:date', express.json(), wrap(async (req, res) => {
     await db.run('INSERT INTO diary_entries (id, user_id, entry_date, sentence, video_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
       [crypto.randomUUID(), req.user.id, date, sentence, videoId, t, t]);
   }
+  if (!req.user.registered && req.body?.acknowledgeGuestNotice === true) await db.run('UPDATE users SET guest_notice_at = COALESCE(guest_notice_at, ?) WHERE id = ?', [t, req.user.id]);
   await ensureBookColor(req.user.id, date); // 그해 그달의 첫 일기면 그 달 책의 색을 정해 저장 (이미 있으면 그대로)
   const r = await db.get(`${ENTRY_SQL} WHERE d.user_id = ? AND d.entry_date = ?`, [req.user.id, date]);
   // 그날 처음 저장에 성공했을 때만 보상 (수정·재시도는 장부의 diary:날짜가 이미 있어 다시 주지 않음)
   const reward = prev ? null : await grantDiaryReward(req.user.id, date);
   // 같은 날 첨부만 바꾸면 created: false
-  res.json({ entry: entryJson(r), created: !prev, reward, coins: await balanceOf(req.user.id) });
+  res.json({ entry: entryJson(r), created: !prev, reward, coins: await balanceOf(req.user.id), save: await saveMode(req.user.id, req.user.registered) });
 }));
 
 // 내 일기 페이지 삭제: 문장과 (다른 페이지에서 쓰지 않는) 영상 파일까지 지웁니다. 다른 사람의 페이지는 404.

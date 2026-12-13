@@ -35,7 +35,7 @@ async function guest() {
   const write = async (date, sentence = '오늘의 한 문장') => {
     await clock(`${date}T03:00:00Z`);
     const v = await call('/api/videos/sample', { sampleId: 'rain' });
-    return call(`/api/diary/day/${date}`, { sentence, videoId: v.body.videoId }, 'PUT');
+    return call(`/api/diary/day/${date}`, { acknowledgeGuestNotice: true, sentence, videoId: v.body.videoId }, 'PUT');
   };
   return { cookie, call, write };
 }
@@ -72,7 +72,7 @@ test('저장 성공 때만 한 번: 수정·다시 저장해도 코인은 그대
   const s1 = await a.write('2026-11-20');
   assert.deepEqual(s1.body.reward, { kind: 'first', amount: 10 });
   assert.equal(s1.body.coins, 10);
-  const s2 = await a.call('/api/diary/day/2026-11-20', { sentence: '고쳤어요', videoId: s1.body.entry.videoId ?? (await a.call('/api/videos/sample', { sampleId: 'sunset' })).body.videoId }, 'PUT');
+  const s2 = await a.call('/api/diary/day/2026-11-20', { acknowledgeGuestNotice: true, sentence: '고쳤어요', videoId: s1.body.entry.videoId ?? (await a.call('/api/videos/sample', { sampleId: 'sunset' })).body.videoId }, 'PUT');
   assert.equal(s2.body.reward, null);
   assert.equal(s2.body.coins, 10);
   assert.equal((await a.write('2026-11-21')).body.coins, 11);

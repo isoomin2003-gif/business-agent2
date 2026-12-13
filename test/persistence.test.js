@@ -36,7 +36,7 @@ test('재시작(로컬 디스크 초기화) 후에도 기록이 남는다', { sk
   const cookie = g.headers.get('set-cookie').split(';')[0];
   const call = async (p, opts = {}) => (await fetch(BASE + p, { ...opts, headers: { cookie, 'Content-Type': 'application/json' } })).json();
   const v = await call('/api/videos/sample', { method: 'POST', body: JSON.stringify({ sampleId: 'rain' }) });
-  await call(`/api/diary/day/${today}`, { method: 'PUT', body: JSON.stringify({ sentence: '재시작 뒤에도 남아야 하는 문장', videoId: v.videoId }) });
+  await call(`/api/diary/day/${today}`, { method: 'PUT', body: JSON.stringify({ acknowledgeGuestNotice: true, sentence: '재시작 뒤에도 남아야 하는 문장', videoId: v.videoId }) });
   // 공개 소원은 공원에 있어야 걸 수 있음
   const s = await new Promise((r) => { const so = ioc(BASE, { extraHeaders: { cookie }, transports: ['websocket'] }); so.on('connect', () => r(so)); });
   await new Promise((r) => s.emit('join', { place: 'park' }, r));

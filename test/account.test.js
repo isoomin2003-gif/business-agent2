@@ -78,7 +78,7 @@ test('새 게스트 → 계정 전환: 일기 유지, 정식 닉네임은 한 �
   const b = jar();
   await b.call('/api/guest', { method: 'POST', body: { nickname: '하루기록' } }); // 임시 닉네임은 정식 닉네임과 같아도 됨
   const v = await b.call('/api/videos/sample', { method: 'POST', body: { sampleId: 'sunset' } });
-  await b.call(`/api/diary/day/${TODAY}`, { method: 'PUT', body: { sentence: 'B의 일기', videoId: v.body.videoId } });
+  await b.call(`/api/diary/day/${TODAY}`, { method: 'PUT', body: { acknowledgeGuestNotice: true, sentence: 'B의 일기', videoId: v.body.videoId } });
   const taken = await b.call('/api/account/register', { method: 'POST', body: { nickname: '하루기록', password: 'another-pw', passwordConfirm: 'another-pw' } });
   assert.equal(taken.status, 409);
   assert.equal(taken.body.message, '이미 사용 중인 닉네임이에요');
