@@ -37,10 +37,12 @@ export function lightAt(ms) {
  */
 export function sceneWeights(ms) {
   const L = lightAt(ms);
-  return { day: L.day * (1 - L.glow), sunset: 1 - (1 - L.glow) * (1 - L.day), light: L };
+  // 낮 ↔ 노을 그림이 반반 섞여 해가 둘로 보이는 시간을 짧게 (비율 0.25~0.75 사이만 섞음)
+  // 노을 ↔ 밤은 시민박명 끝(시작)에 딱 밤이 되도록 아래쪽은 그대로 두고 위쪽만 당김
+  return { day: ss((L.day * (1 - L.glow) - 0.25) / 0.5), sunset: ss((1 - (1 - L.glow) * (1 - L.day)) / 0.75), light: L };
 }
 /** 따로 그린 낮·노을 그림이 있어 색 덧칠을 하지 않는 장면 */
-const OWN_ART = { rooftop: true };
+const OWN_ART = { rooftop: true, park: true };
 
 /** 밤 불빛(램프·랜턴·반딧불)의 세기: 낮에는 약하게 */
 export const nightness = (ms) => 1 - lightAt(ms).day * 0.85;
@@ -52,7 +54,7 @@ function mask(name) {
   const im = masks[name];
   return im.complete && im.naturalWidth ? im : null;
 }
-const OUTDOOR = { park: true };
+const OUTDOOR = {};
 const SKY = {
   day: [[0, '#4f9fe3'], [0.65, '#8fc8f0'], [1, '#cfe9f6']],
   dusk: [[0, '#3b3f86'], [0.45, '#b4597c'], [0.8, '#f08a5d'], [1, '#ffc27a']],

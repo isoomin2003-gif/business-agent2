@@ -1,8 +1,8 @@
 // 공원: 확정 배경 그림(풍성한 초록 소원나무, 달빛 호수, 벤치 왼쪽의 낮은 목재 조명, 5인용 긴 벤치, 집 모양 표지판) 위에 기능을 연결
 import { rect, glow } from '../render/pixel.js';
-import { drawBackdrop, redrawParts, WISH_NOTE } from '../render/backdrops.js';
+import { drawBackdrop, drawTimeLayers, redrawTimeParts, WISH_NOTE } from '../render/backdrops.js';
 import { TREE_NOTES } from '../shared/limits.js';
-import { nightness } from '../render/sky.js';
+import { sceneWeights } from '../render/sky.js';
 
 // 소원 쪽지가 달리는 25개 자리 (x, y = 끈이 가지에 묶이는 점). 종이는 그 아래로 내려옴
 // 위쪽·가운데·양옆 가지에 4줄로 엇갈려 배치: 줄 간격 10~11 ≥ 쪽지 전체 높이(붉은 실 고리 1.9 + 종이 7.85), 같은 줄 간격 ≥ 10 > 종이 폭 2.65 → 25개가 모두 걸려도 겹치지 않음
@@ -50,13 +50,16 @@ function drawNote(c, x, y) {
 export const park = {
   id: 'park',
   skyHeight: 64,
-  background(c, ctx) {
-    drawBackdrop(c, 'park');
+  // 낮·노을·밤은 같은 구도로 따로 그린 그림 세 장을 서울의 일출·일몰 시각에 맞춰 겹쳐 바꿈 (색 덧칠 없음)
+  background(c) { drawBackdrop(c, 'park'); }, // 밤 그림 (바탕)
+  /** 배경 바로 위(아바타보다 먼저): 노을·낮 그림 → 그 위에 소원 쪽지 (어느 시각에도 쪽지가 그림에 가려지지 않게) */
+  timeOfDay(c, t, ctx) {
+    drawTimeLayers(c, 'park', sceneWeights(t));
     // 실제 사용자가 쓴 소원이 있을 때만 쪽지를 매담 (아무도 없으면 그림처럼 빈 가지)
     for (const n of ctx?.treeNotes || []) { const p = NOTE_SLOTS[n.slot]; if (p) drawNote(c, p.x, p.y); }
   },
   animate(c, t) {
-    const n = nightness(t); // 낮에는 조명·반딧불이 약해짐
+    const n = 1 - sceneWeights(t).light.day; // 조명 불빛·반딧불은 밤에만 (낮 그림은 조명이 꺼져 있음)
     glow(c, 125.5, 133, 14, '255,214,140', (0.16 + Math.sin(t / 1100) * 0.03) * n); // 벤치 왼쪽 낮은 목재 조명
     // 반딧불: 호수와 잔디 위를 천천히 떠다님
     for (let i = 0; i < 10; i++) {
@@ -69,7 +72,7 @@ export const park = {
   // 목재 조명은 아바타보다 앞에 다시 그리지 않음 (겹치면 아바타가 앞에 보임)
   props: [
     // 벤치 뒤 잔디를 걷는 아바타 앞으로 벤치(등받이·좌판·다리)를 다시 그림. 벤치에 앉은 사람(y 123)은 벤치 위에 그려짐
-    { y: 121.5, draw(c) { redrawParts(c, 'park', [[145.5, 111.5, 105, 10.5], [142.5, 122, 112, 5.5], [145.5, 127, 8, 11], [244.5, 127, 8, 11]]); } },
+    { y: 121.5, draw(c) { redrawTimeParts(c, 'park', [[145.5, 111.5, 105, 10.5], [142.5, 122, 112, 5.5], [145.5, 127, 8, 11], [244.5, 127, 8, 11]], sceneWeights(Date.now())); } },
   ],
   /** 누른 곳에 걸린 소원 쪽지 (쪽지마다 따로 눌러 읽기) */
   // pad: 휴대폰은 종이 주변까지. 이웃 쪽지와 누를 영역이 겹치면 종이 가운데가 더 가까운 쪽지

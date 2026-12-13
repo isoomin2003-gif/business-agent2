@@ -223,7 +223,7 @@ export class Stage {
     const c = this.c, t = now();
     c.setTransform(SCALE, 0, 0, SCALE, 0, 0); c.imageSmoothingEnabled = false;
     c.drawImage(this.bg, 0, 0, W, H);
-    this.scene.timeOfDay?.(c, t); // 옥상: 낮·노을 그림을 시각에 맞춰 겹침
+    this.scene.timeOfDay?.(c, t, this.bgCtx); // 옥상·공원: 낮·노을 그림을 시각에 맞춰 겹침 (공원 소원 쪽지도 그 위에)
     applySky(c, this.scene.id, t); // 서울의 일출·일몰에 맞춘 낮·노을·밤 (서버 시각)
     this.scene.animate?.(c, t, this.sceneState);
     this.drawStar(c, t);

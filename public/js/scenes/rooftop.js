@@ -1,7 +1,7 @@
 // 옥상: 확정 배경 그림(고양이 전광판, 벤치 두 개, 수납장 위 작은 라디오, 계단실 문) 위에 기능을 연결
 // 낮·노을·밤은 같은 구도로 따로 그린 그림 세 장을 서울의 일출·일몰 시각에 맞춰 겹쳐 바꿈 (색 덧칠 없음)
 import { rect, glow } from '../render/pixel.js';
-import { drawBackdrop } from '../render/backdrops.js';
+import { drawBackdrop, drawTimeLayers } from '../render/backdrops.js';
 import { sceneWeights } from '../render/sky.js';
 
 export const rooftop = {
@@ -10,9 +10,7 @@ export const rooftop = {
   background(c) { drawBackdrop(c, 'rooftop'); }, // 밤 그림 (바탕)
   /** 배경 바로 위(아바타보다 먼저): 노을 그림 → 낮 그림을 지금 시각의 비율만큼 */
   timeOfDay(c, t) {
-    const w = sceneWeights(t);
-    drawBackdrop(c, 'rooftop-sunset', w.sunset);
-    drawBackdrop(c, 'rooftop-day', w.day);
+    drawTimeLayers(c, 'rooftop', sceneWeights(t));
   },
   animate(c, t, s) {
     // 고양이 전광판이 은은하게 깜빡임 (밤에 더 또렷)

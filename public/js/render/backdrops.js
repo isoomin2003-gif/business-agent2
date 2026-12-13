@@ -4,7 +4,7 @@ export const SCALE = 4; // 캔버스 내부 해상도 = 320×180 × 4 (그림을
 export const W = 320, H = 180;
 
 // 그림을 바꾸면 V를 올림: 예전에 받아 둔 그림(브라우저 캐시) 대신 새 그림을 바로 받음
-export const V = '20261213';
+export const V = '20261213b';
 const files = { room: `/img/scenes/room.webp?v=${V}`, rooftop: `/img/scenes/rooftop.webp?v=${V}`, park: `/img/scenes/park.webp?v=${V}` };
 export const IMGS = {};
 const loads = [];
@@ -72,8 +72,8 @@ export async function loadShop(m) {
 export const WISH_NOTE = new Image(); WISH_NOTE.src = `/img/scenes/wish-note.png?v=${V}`;
 loads.push(WISH_NOTE.decode().catch(() => {}));
 
-// 옥상의 낮·노을 그림 (밤 그림과 같은 구도·같은 위치로 겹쳐 그림). 첫 화면을 늦추지 않게 기다리지 않고 받음
-for (const id of ['rooftop-day', 'rooftop-sunset']) { const im = new Image(); im.decoding = 'async'; im.src = `/img/scenes/${id}.webp?v=${V}`; IMGS[id] = im; }
+// 옥상·공원의 낮·노을 그림 (밤 그림과 같은 구도·같은 위치로 겹쳐 그림). 첫 화면을 늦추지 않게 기다리지 않고 받음
+for (const id of ['rooftop-day', 'rooftop-sunset', 'park-day', 'park-sunset']) { const im = new Image(); im.decoding = 'async'; im.src = `/img/scenes/${id}.webp?v=${V}`; IMGS[id] = im; }
 
 /** 세 그림을 모두 불러왔을 때 */
 export const ready = Promise.all(loads);
@@ -91,14 +91,25 @@ export function drawBackdrop(c, id, alpha = 1) {
 }
 
 /** 배경의 일부(좌표 사각형들)를 그 위에 다시 그림 → 의자 등받이처럼 앉은 아바타 앞에 있어야 하는 부분 */
-export function redrawParts(c, id, rects) {
+export function redrawParts(c, id, rects, alpha = 1) {
   const img = IMGS[id];
-  if (!loaded(id)) return;
+  if (!loaded(id) || alpha <= 0.002) return;
   const kx = img.naturalWidth / W, ky = img.naturalHeight / H;
-  const smooth = c.imageSmoothingEnabled;
-  c.imageSmoothingEnabled = true;
+  const smooth = c.imageSmoothingEnabled, a = c.globalAlpha;
+  c.imageSmoothingEnabled = true; c.globalAlpha = Math.min(1, alpha);
   for (const [x, y, w, h] of rects) c.drawImage(img, x * kx, y * ky, w * kx, h * ky, x, y, w, h);
-  c.imageSmoothingEnabled = smooth;
+  c.imageSmoothingEnabled = smooth; c.globalAlpha = a;
+}
+/** 낮·노을·밤 그림이 있는 장면: 밤 그림 위에 노을·낮 그림을 비율(w = sceneWeights)만큼 겹쳐 그림 */
+export function drawTimeLayers(c, id, w) {
+  drawBackdrop(c, `${id}-sunset`, w.sunset);
+  drawBackdrop(c, `${id}-day`, w.day);
+}
+/** 같은 방식으로 배경 일부를 다시 그림 (공원 벤치처럼 아바타 앞에 오는 부분도 지금 시각의 그림으로) */
+export function redrawTimeParts(c, id, rects, w) {
+  redrawParts(c, id, rects);
+  redrawParts(c, `${id}-sunset`, rects, w.sunset);
+  redrawParts(c, `${id}-day`, rects, w.day);
 }
 
 /** 배경의 둥근 부분을 중심 기준으로 돌려 그림 (방 CD 플레이어의 CD가 실제로 돌아가게) */
