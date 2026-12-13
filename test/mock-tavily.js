@@ -28,7 +28,7 @@ export function startMockTavily(port = 0) {
         { title: '희귀 천문 현상 단독 소식', url: 'https://news.example.com/a', content: '한 곳만 보도', raw_content: LONG('한 곳에서만 보도된 희귀 천문 현상 소식이다.'), published_date: '2026-12-01' },
       ];
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ query: j.query, results, response_time: 0.1 }));
+      res.end(JSON.stringify({ query: j.query, results, response_time: 0.1, ...(j.include_usage ? { usage: { credits: 1 } } : {}) }));
     });
   });
   return new Promise((r) => server.listen(port, '127.0.0.1', () => { base = `http://127.0.0.1:${server.address().port}`; r({ url: base, calls, close: () => server.close() }); }));

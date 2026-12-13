@@ -18,7 +18,7 @@ const MONTHLY_LIMIT = Math.max(0, Number(process.env.WEB_SEARCH_MONTHLY_LIMIT ??
 export const LOW_TRUST = ['blog.naver.com', 'm.blog.naver.com', 'cafe.naver.com', 'kin.naver.com', 'post.naver.com', 'tistory.com', 'brunch.co.kr', 'velog.io',
   'medium.com', 'blogspot.com', 'wordpress.com', 'namu.wiki', 'dcinside.com', 'theqoo.net', 'fmkorea.com', 'ruliweb.com', 'clien.net', 'instiz.net',
   'reddit.com', 'quora.com', 'pinterest.com', 'youtube.com', 'tiktok.com', 'instagram.com', 'facebook.com', 'x.com', 'twitter.com', 'threads.net',
-  'coupang.com', 'gmarket.co.kr', '11st.co.kr', 'amazon.com', 'aliexpress.com', 'tripadvisor.com'];
+  'linkedin.com', 'namu.moe', 'coupang.com', 'gmarket.co.kr', '11st.co.kr', 'amazon.com', 'aliexpress.com', 'tripadvisor.com'];
 const lowTrust = (url) => { try { const h = new URL(url).hostname.replace(/^www\./, ''); return LOW_TRUST.some((d) => h === d || h.endsWith(`.${d}`)); } catch { return true; } };
 export const siteOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
 const clean = (s, max) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -35,7 +35,7 @@ const PROVIDERS = {
           method: 'POST', signal: ctrl.signal,
           headers: { Authorization: `Bearer ${this.key()}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            query, search_depth: 'basic', max_results: 8, include_raw_content: 'text', include_answer: false, include_images: false,
+            query, search_depth: 'basic', max_results: 8, include_raw_content: 'text', include_answer: false, include_images: false, include_usage: true,
             topic: recent ? 'news' : 'general', ...(recent ? { time_range: 'month' } : {}), exclude_domains: LOW_TRUST,
           }),
         });
@@ -45,7 +45,7 @@ const PROVIDERS = {
         if (r.status === 401 || r.status === 403) return { ok: false, reason: 'auth' };
         if (!r.ok) return { ok: false, reason: 'error', status: r.status };
         const j = await r.json();
-        return { ok: true, results: (j.results || []).map((x) => ({ title: clean(x.title, 140), url: String(x.url || ''), site: siteOf(x.url), published: clean(x.published_date, 40), text: clean(x.raw_content || x.content, 6000), snippet: clean(x.content, 400) })) };
+        return { ok: true, credits: Number(j.usage?.credits ?? 1), results: (j.results || []).map((x) => ({ title: clean(x.title, 140), url: String(x.url || ''), site: siteOf(x.url), published: clean(x.published_date, 40), text: clean(x.raw_content || x.content, 6000), snippet: clean(x.content, 400) })) };
       } catch (e) { return { ok: false, reason: 'error', status: e.name === 'AbortError' ? 'timeout' : e.message }; } finally { clearTimeout(timer); }
     },
   },
@@ -91,18 +91,5 @@ export async function webSearch(query, opts = {}) {
   }
   const seen = new Set();
   const results = r.results.filter((x) => /^https?:\/\//.test(x.url) && !lowTrust(x.url) && x.text.length >= 200 && !seen.has(x.url) && seen.add(x.url));
-  return { ok: true, results, raw: r.results.length };
-}
-
-// ── 임시 점검: 배포 서버에서 Basic Search 1회로 Tavily 연결 확인 (확인 후 삭제) ──
-export const selfCheck = { state: 'pending' };
-export async function runSelfCheck() {
-  if (selfCheck.state !== 'pending') return;
-  selfCheck.state = 'running';
-  const t0 = Date.now();
-  const r = await webSearch('쌍둥이자리 유성우 관측 시기', { recent: false });
-  Object.assign(selfCheck, { state: 'done', at: new Date().toISOString(), ms: Date.now() - t0, query: '쌍둥이자리 유성우 관측 시기', depth: 'basic', ok: r.ok, reason: r.reason || null,
-    returned: r.raw ?? 0, kept: r.results?.length ?? 0,
-    results: (r.results || []).map((x) => ({ site: x.site, title: x.title, published: x.published || null, textChars: x.text.length, snippetChars: x.snippet.length, originalText: x.text.length > x.snippet.length + 100, head: x.text.slice(0, 160) })) });
-  console.log(`[websearch] 점검: ok=${r.ok} returned=${selfCheck.returned} kept=${selfCheck.kept}`);
+  return { ok: true, results, raw: r.results.length, credits: r.credits ?? 1 };
 }

@@ -17,7 +17,7 @@ import { getDb, nowIso } from './db.js';
 import { requireUser, wrap } from './auth.js';
 import { askJson, line } from './ai.js';
 import { now, weekStartOf, issueDateOf, publishAtOf, weekEndOf } from './kst.js';
-import { webSearch, usage as webUsage, siteOf, selfCheck, runSelfCheck } from './websearch.js';
+import { webSearch, usage as webUsage, siteOf } from './websearch.js';
 import { findImage } from './newsimage.js';
 
 const WIKI = {
@@ -138,13 +138,15 @@ const dayOf = (s) => { const m = String(s || '').match(/(\d{4})[-.\/년 ]\s*(\d{
  */
 async function gatherWeb(question, recency, queries, answers, nickname) {
   const pool = []; const tried = new Set(); const queue = [...queries];
-  let searches = 0, verdict = null, state = 'ok';
+  let searches = 0, credits = 0, verdict = null, state = 'ok'; const log = [];
   while (searches < MAX_WEB_SEARCHES && queue.length) {
     const q = queue.shift(); if (!q || tried.has(q)) continue; tried.add(q);
     const r = await webSearch(q, { recent: recency === 'recent' });
     if (!r.ok && (r.reason === 'unavailable' || r.reason === 'quota' || r.reason === 'off')) { state = r.reason === 'quota' ? 'quota' : 'unavailable'; break; } // 보내지 않음
     searches++;
+    log.push({ query: q, ok: r.ok, reason: r.ok ? null : r.reason, returned: r.raw ?? 0, kept: r.results?.length ?? 0 });
     if (!r.ok) { state = r.reason; if (r.reason === 'auth') break; continue; }
+    credits += r.credits ?? 1;
     for (const x of r.results) if (pool.length < 12 && !pool.some((p) => p.url === x.url)) pool.push(x);
     // 본문이 짧으면(요약만 온 경우) 직접 열어 원문 확인
     await Promise.all(pool.filter((p) => !p.checked).map(async (p) => {
@@ -155,14 +157,14 @@ async function gatherWeb(question, recency, queries, answers, nickname) {
     if (!pool.length) continue;
     const list = pool.map((p, i) => `[${i + 1}] ${p.site} · ${p.title}${p.published ? ` · ${p.published}` : ''}\n주소: ${p.url}\n${p.original ? `원문: ${p.text.slice(0, 1500)}` : `원문 없음 — 요약: ${p.snippet}`}`).join('\n\n');
     const v = await askJson(VERIFY_PROMPT, `질문: ${question}\n최신 정보 필요: ${recency === 'recent' ? '예' : '아니오'}\n오늘(한국 시간): ${new Date(now() + 9 * 3600e3).toISOString().slice(0, 10)}\n\n후보:\n${list}`, { maxTokens: 1800, temperature: 0.1, timeoutMs: 40000, title: 'Haru Hanjang Newspaper' });
-    if (!v.ok) return { ok: false };
+    if (!v.ok) return { ok: false, searches, credits, log };
     verdict = v.json;
     if (enoughOf(verdict, pool).enough) break;
     const next = cleanQuery(verdict.next_query, answers, nickname, 80);
     if (next) queue.unshift(next);
   }
   const { kept, enough } = verdict ? enoughOf(verdict, pool) : { kept: [], enough: false };
-  return { ok: true, kept, enough, searches, state };
+  return { ok: true, kept, enough, searches, credits, log, state };
 }
 /** AI 판단을 서버가 다시 확인: 원문이 있는, 믿을 만하고 관련 있는 출처만 / 확인한 출처의 사이트가 서로 다른 곳 2곳 이상이어야 충분 */
 function enoughOf(verdict, pool) {
@@ -193,12 +195,13 @@ export async function draftIssue(turns, nickname) {
   const recency = plan.json.recency === 'recent' ? 'recent' : 'timeless';
   // 2) 웹 검색 (개인정보를 뺀 검색어만 외부로)
   const webQueries = (Array.isArray(plan.json.web_queries) ? plan.json.web_queries : []).map((q) => cleanQuery(q, answers, nickname, 80)).filter(Boolean).slice(0, 3);
-  const web = webQueries.length ? await gatherWeb(question, recency, webQueries, answers, nickname) : { ok: true, kept: [], enough: false, searches: 0, state: 'none' };
-  if (!web.ok) return { status: 'retry', step: 'verify' };
+  const web = webQueries.length ? await gatherWeb(question, recency, webQueries, answers, nickname) : { ok: true, kept: [], enough: false, searches: 0, credits: 0, log: [], state: 'none' };
+  const meta = { recency, sourceTypes: (Array.isArray(plan.json.source_types) ? plan.json.source_types : []).map((x) => line(x, 30)).slice(0, 4), webSearches: web.searches, credits: web.credits, searchLog: web.log, webState: web.state, enough: !!web.enough };
+  if (!web.ok) return { meta, status: 'retry', step: 'verify' };
   // 최신 정보가 필요한데 서로 다른 출처로 확인하지 못했으면 발행 보류 (지어내지 않음)
   if (recency === 'recent' && !web.enough) {
-    if (web.state === 'error' && !web.kept.length) return { status: 'retry', step: 'web', queries: webQueries }; // 검색 서비스 일시 장애: 다음에 다시
-    return { status: 'skipped', skip_reason: `insufficient_evidence: recent (${web.state}, ${web.searches} searches)`, queries: webQueries };
+    if (web.state === 'error' && !web.kept.length) return { meta, status: 'retry', step: 'web', queries: webQueries }; // 검색 서비스 일시 장애: 다음에 다시
+    return { meta, status: 'skipped', skip_reason: `insufficient_evidence: recent (${web.state}, ${web.searches} searches)`, queries: webQueries };
   }
   // 위키백과: 배경 설명용 (무료). 웹 출처가 부족하거나 무료 사용량이 끝났으면 이것으로 대체
   const wikiQueries = [
@@ -210,35 +213,35 @@ export async function draftIssue(turns, nickname) {
     for (const [lang, q] of wikiQueries) {
       for (const s of (await wikiSearch(lang, q)).map((x) => ({ ...x, lang }))) if (!wiki.some((x) => x.url === s.url) && wiki.length < (web.enough ? 2 : 5)) wiki.push(s);
     }
-  } catch (e) { console.warn('[news] wiki search failed:', e.message); if (!web.enough) return { status: 'retry', step: 'search', why: e.message, queries: wikiQueries }; }
+  } catch (e) { console.warn('[news] wiki search failed:', e.message); if (!web.enough) return { meta, status: 'retry', step: 'search', why: e.message, queries: wikiQueries }; }
   const webSources = web.enough ? web.kept : web.kept.slice(0, 3);
   const sources = [
     ...webSources.map((s) => ({ ...s, kind: 'web' })),
     ...wiki.map((w) => ({ title: w.title, url: w.url, text: w.text, lang: w.lang, publisher: w.lang === 'en' ? 'Wikipedia' : '위키백과', type: '백과사전(배경 설명)', date: '', kind: 'wiki' })),
   ];
   const queries = [...webQueries, ...wikiQueries.map(([, q]) => q)];
-  if (!sources.length) return { status: 'skipped', skip_reason: 'no_sources', queries };
+  if (!sources.length) return { meta, status: 'skipped', skip_reason: 'no_sources', queries };
   // 3) 작성: 원문에서 확인한 내용만, 새로 써서
   const srcText = sources.map((s, i) => `[${i + 1}] ${s.publisher} · ${s.title}${s.date ? ` · ${s.date}` : ''} (${s.type})\n주소: ${s.url}\n원문: ${s.text.slice(0, 2200)}`).join('\n\n');
   const ask = (extra = '') => askJson(WRITE_PROMPT, `질문: ${question}\n관심사가 드러난 말(요약): ${line(plan.json.evidence, 60)}\n\n이번 주 대화:\n${convo}\n\n출처 원문:\n${srcText}${extra}`, { maxTokens: 3000, temperature: 0.4, timeoutMs: 45000, title: 'Haru Hanjang Newspaper' });
   let art = await ask();
-  if (!art.ok) return { status: 'retry', step: 'write', why: art.status, raw: art.raw, queries };
+  if (!art.ok) return { meta, status: 'retry', step: 'write', why: art.status, raw: art.raw, queries };
   if (copiedFrom(String(art.json.body || ''), sources)) { // 원문을 그대로 옮긴 문장이 있으면 한 번 더 새로 쓰게
     art = await ask('\n\n[주의] 앞서 쓴 본문에 출처 원문 문장을 그대로 옮긴 부분이 있었어. 모든 문장을 네 말로 새로 써.');
-    if (!art.ok) return { status: 'retry', step: 'write', why: art.status, queries };
-    if (copiedFrom(String(art.json.body || ''), sources)) return { status: 'skipped', skip_reason: 'copied_text', queries };
+    if (!art.ok) return { meta, status: 'retry', step: 'write', why: art.status, queries };
+    if (copiedFrom(String(art.json.body || ''), sources)) return { meta, status: 'skipped', skip_reason: 'copied_text', queries };
   }
   const used = [...new Set((Array.isArray(art.json.used) ? art.json.used : []).map(Number).filter((n) => n >= 1 && n <= sources.length))];
   const title = line(art.json.title, 60), body = String(art.json.body || '').trim().replace(/\n{3,}/g, '\n\n').slice(0, 1600), reason = line(art.json.reason, 160);
   const summary = line(art.json.summary, 90);
-  if (!title || !body || !used.length) return { status: 'skipped', skip_reason: 'no_grounded_article', queries };
-  if (recency === 'recent' && used.filter((n) => sources[n - 1].kind === 'web').length < 2) return { status: 'skipped', skip_reason: 'insufficient_evidence: recent article not grounded', queries };
+  if (!title || !body || !used.length) return { meta, status: 'skipped', skip_reason: 'no_grounded_article', queries };
+  if (recency === 'recent' && used.filter((n) => sources[n - 1].kind === 'web').length < 2) return { meta, status: 'skipped', skip_reason: 'insufficient_evidence: recent article not grounded', queries };
   // 4) 대표 이미지 (못 찾으면 이미지 없이 발행, 연결 실패면 나중에 예전 호 채우기에서 다시)
   const im = art.json.image || {};
   const cq = (q) => cleanQuery(q, answers, nickname, 80);
   const image = await findImage({ ...im, topic: `${title} — ${summary}`, topicTerms: used.map((n) => sources[n - 1]).filter((x) => x.kind === 'wiki' && x.lang === 'en').map((x) => x.title),
     query_en: cq(im.query_en), query_en_alt: cq(im.query_en_alt), queries_alt: (Array.isArray(im.queries_alt) ? im.queries_alt : []).map(cq).filter(Boolean).slice(0, 3) });
-  return { status: 'published', title, summary, body, reason, question, queries, image: image ? { ...image, tries: 1, at: nowIso() } : null,
+  return { meta, status: 'published', title, summary, body, reason, question, queries, image: image ? { ...image, tries: 1, at: nowIso() } : null,
     sources: used.map((n) => sources[n - 1]).map((s) => ({ title: s.title, url: s.url, publisher: s.publisher, date: s.date || null, type: s.type })) };
 }
 
@@ -348,7 +351,6 @@ export function fillOldIssues(userId = null, limit = 30) {
 
 /** 서버가 켜져 있는 동안 주기적으로 (잠들었다 깨어나도 첫 주기에 밀린 호를 만듦) */
 export function startNewsScheduler(intervalMs = 10 * 60_000) {
-  if (process.env.TAVILY_API_KEY && !process.env.ALLOW_TEST_CLOCK) setTimeout(() => runSelfCheck().catch((e) => Object.assign(selfCheck, { state: 'error', error: e.message })), 5000).unref?.(); // 임시 점검 (확인 후 삭제)
   const tick = () => catchUp().then(() => fillOldIssues()).catch((e) => console.error('[news] catch-up failed:', e.message));
   setTimeout(tick, 15_000).unref?.();
   setInterval(tick, intervalMs).unref?.();
@@ -371,7 +373,7 @@ newsRouter.get('/news-status', wrap(async (req, res) => {
   const rows = await getDb().all("SELECT image FROM newspapers WHERE status = 'published'");
   const withImage = rows.filter((r) => { const im = parseImage(r.image); return im && !im.none && im.v >= 2; }).length;
   res.json({ webSearch: { provider: u.provider, configured: u.configured, month: u.month, used: u.calls, limit: u.limit, exhausted: u.exhausted, fallback: u.available ? null : 'wikipedia' },
-    selfCheck, maxSearchesPerIssue: MAX_WEB_SEARCHES, issues: { published: rows.length, withImage, withoutImage: rows.length - withImage } });
+    maxSearchesPerIssue: MAX_WEB_SEARCHES, issues: { published: rows.length, withImage, withoutImage: rows.length - withImage } });
 }));
 
 // 가판대: 발행 시각이 지난 내 기사만 (월별 12칸 — 연도와 상관없이 발행일의 달에 쌓임, 최신순)
@@ -402,4 +404,88 @@ newsRouter.post('/news/:id/read', wrap(async (req, res) => {
   if (!row) return res.status(404).json({ error: 'not_found', message: '읽을 수 있는 신문이 없어요.' });
   await getDb().run('INSERT INTO news_reads (user_id, newspaper_id, read_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', [req.user.id, row.id, nowIso()]);
   res.json({ ok: true, id: row.id });
+}));
+
+// ── 다시 만들어 보기 (미리보기): 내 호를 그 주의 대화로 새 검색 방식으로 다시 써 보고, 비교한 뒤 내가 고를 때만 교체 ──
+//  - 내 계정의 발행된 호만. 원래 호는 '교체'를 누르기 전까지 바뀌지 않음 (발행일·읽음 표시는 교체해도 그대로)
+//  - 교체하면 이전 내용을 남겨 '되돌리기'로 복구 가능. 웹 검색은 한 번에 최대 5번, 하루 3번까지 (무료 크레딧 보호)
+const REDRAFTS_PER_DAY = 3;
+const redraftJobs = new Map(); // newspaper_id → 진행 중 작업
+const pickArticle = (r) => ({ title: r.title, summary: r.summary || null, body: r.body, reason: r.reason, question: r.question, sources: typeof r.sources === 'string' ? JSON.parse(r.sources || '[]') : (r.sources || []), image: typeof r.image === 'string' ? r.image : (r.image ? JSON.stringify(r.image) : null) });
+const redraftJson = (x) => {
+  if (!x) return null;
+  let draft = null, meta = null;
+  try { draft = x.draft ? JSON.parse(x.draft) : null; meta = x.meta ? JSON.parse(x.meta) : null; } catch { /* */ }
+  return { id: x.id, status: x.status, createdAt: x.created_at, updatedAt: x.updated_at, meta, canRevert: x.status === 'applied' && !!x.previous,
+    draft: draft && { ...draft, image: articleJson({ issue_date: '2000-01-01', image: draft.image, sources: '[]' }).image } };
+};
+async function ownIssue(req) {
+  return getDb().get("SELECT * FROM newspapers WHERE id = ? AND user_id = ? AND status = 'published' AND publish_at <= ?", [String(req.params.id), req.user.id, new Date(now()).toISOString()]);
+}
+const latestRedraft = (id, userId) => getDb().get('SELECT * FROM news_redrafts WHERE newspaper_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 1', [id, userId]);
+
+newsRouter.get('/news/:id/redraft', wrap(async (req, res) => {
+  const row = await ownIssue(req);
+  if (!row) return res.status(404).json({ error: 'not_found', message: '이 신문을 찾을 수 없어요.' });
+  const used = await getDb().get('SELECT COUNT(*) AS n FROM news_redrafts WHERE user_id = ? AND created_at >= ?', [req.user.id, new Date(now() - 24 * 3600e3).toISOString()]);
+  res.json({ current: articleJson(row), redraft: redraftJson(await latestRedraft(row.id, req.user.id)), left: Math.max(0, REDRAFTS_PER_DAY - Number(used.n)), web: await webUsage().then((u) => ({ provider: u.provider, available: u.available })) });
+}));
+
+newsRouter.post('/news/:id/redraft', wrap(async (req, res) => {
+  const db = getDb();
+  const row = await ownIssue(req);
+  if (!row) return res.status(404).json({ error: 'not_found', message: '이 신문을 찾을 수 없어요.' });
+  if (redraftJobs.has(row.id)) return res.status(202).json({ status: 'running' });
+  const used = await db.get('SELECT COUNT(*) AS n FROM news_redrafts WHERE user_id = ? AND created_at >= ?', [req.user.id, new Date(now() - 24 * 3600e3).toISOString()]);
+  if (Number(used.n) >= REDRAFTS_PER_DAY) return res.status(429).json({ error: 'limit', message: `다시 만들기는 하루 ${REDRAFTS_PER_DAY}번까지예요.` });
+  const turns = await db.all("SELECT day, question, answer FROM chat_turns WHERE user_id = ? AND week_start = ? AND status = 'answered' ORDER BY day, seq", [req.user.id, row.week_start]);
+  if (!turns.length) return res.status(409).json({ error: 'no_conversation', message: '이 호를 만든 주의 대화가 남아 있지 않아요.' });
+  const id = crypto.randomUUID(), t = nowIso();
+  await db.run('INSERT INTO news_redrafts (id, newspaper_id, user_id, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)', [id, row.id, req.user.id, 'running', t, t]);
+  const job = (async () => {
+    const d = await draftIssue(turns, req.user.nickname);
+    const status = d.status === 'published' ? 'ready' : d.status === 'skipped' ? 'skipped' : 'failed';
+    const draft = d.status === 'published' ? { title: d.title, summary: d.summary, body: d.body, reason: d.reason, question: d.question, sources: d.sources, image: d.image ? JSON.stringify(d.image) : null } : null;
+    const meta = { ...(d.meta || {}), queries: d.queries || [], skipReason: d.skip_reason || null, step: d.step || null };
+    await db.run('UPDATE news_redrafts SET status = ?, draft = ?, meta = ?, updated_at = ? WHERE id = ?', [status, draft ? JSON.stringify(draft) : null, JSON.stringify(meta), nowIso(), id]);
+    console.log(`[news] 다시 만들기: ${status} · 웹 검색 ${meta.webSearches ?? 0}번 · 크레딧 ${meta.credits ?? 0}`);
+  })().catch(async (e) => { console.error('[news] redraft failed:', e.message); await db.run('UPDATE news_redrafts SET status = ?, meta = ?, updated_at = ? WHERE id = ?', ['failed', JSON.stringify({ error: 'internal' }), nowIso(), id]); })
+    .finally(() => redraftJobs.delete(row.id));
+  redraftJobs.set(row.id, job);
+  res.status(202).json({ status: 'running', id });
+}));
+
+// 새로 만든 기사로 교체: 제목·요약·본문·이유·출처·이미지만 바꾸고 발행일·읽음 표시는 그대로, 이전 내용은 남겨 둠
+newsRouter.post('/news/:id/redraft/apply', wrap(async (req, res) => {
+  const db = getDb();
+  const row = await ownIssue(req);
+  if (!row) return res.status(404).json({ error: 'not_found', message: '이 신문을 찾을 수 없어요.' });
+  const x = await latestRedraft(row.id, req.user.id);
+  if (!x || x.status !== 'ready') return res.status(409).json({ error: 'not_ready', message: '바꿀 수 있는 새 기사가 없어요.' });
+  const d = JSON.parse(x.draft);
+  await db.run('UPDATE newspapers SET title = ?, summary = ?, body = ?, reason = ?, question = ?, sources = ?, image = ? WHERE id = ? AND user_id = ?',
+    [d.title, d.summary, d.body, d.reason, d.question, JSON.stringify(d.sources || []), d.image, row.id, req.user.id]);
+  await db.run('UPDATE news_redrafts SET status = ?, previous = ?, updated_at = ? WHERE id = ?', ['applied', JSON.stringify(pickArticle(row)), nowIso(), x.id]);
+  res.json({ ok: true, current: articleJson(await ownIssue(req)) });
+}));
+newsRouter.post('/news/:id/redraft/discard', wrap(async (req, res) => {
+  const row = await ownIssue(req);
+  if (!row) return res.status(404).json({ error: 'not_found', message: '이 신문을 찾을 수 없어요.' });
+  const x = await latestRedraft(row.id, req.user.id);
+  if (!x || !['ready', 'skipped', 'failed'].includes(x.status)) return res.status(409).json({ error: 'nothing', message: '정리할 미리보기가 없어요.' });
+  await getDb().run('UPDATE news_redrafts SET status = ?, updated_at = ? WHERE id = ?', ['discarded', nowIso(), x.id]);
+  res.json({ ok: true });
+}));
+// 교체를 되돌리기: 교체 직전 내용으로
+newsRouter.post('/news/:id/redraft/revert', wrap(async (req, res) => {
+  const db = getDb();
+  const row = await ownIssue(req);
+  if (!row) return res.status(404).json({ error: 'not_found', message: '이 신문을 찾을 수 없어요.' });
+  const x = await latestRedraft(row.id, req.user.id);
+  if (!x || x.status !== 'applied' || !x.previous) return res.status(409).json({ error: 'nothing', message: '되돌릴 내용이 없어요.' });
+  const p = JSON.parse(x.previous);
+  await db.run('UPDATE newspapers SET title = ?, summary = ?, body = ?, reason = ?, question = ?, sources = ?, image = ? WHERE id = ? AND user_id = ?',
+    [p.title, p.summary, p.body, p.reason, p.question, JSON.stringify(p.sources || []), p.image, row.id, req.user.id]);
+  await db.run('UPDATE news_redrafts SET status = ?, updated_at = ? WHERE id = ?', ['reverted', nowIso(), x.id]);
+  res.json({ ok: true, current: articleJson(await ownIssue(req)) });
 }));

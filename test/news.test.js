@@ -272,3 +272,33 @@ test('이미지 없음으로 끝난 예전 호(v5)도 다시 찾아 채움: 제�
   assert.equal(after.title, first.title); assert.equal(after.body, first.body); assert.equal(after.issueDate, first.issueDate); assert.equal(after.read, true);
   assert.equal(after.image.v, 6); assert.match(after.image.page, /Shopping/);
 });
+
+test('다시 만들어 보기: 내 호만, 미리보기를 만든 뒤 비교 → 바꾸기를 눌러야 교체(발행일·읽음 유지), 되돌리기, 다른 사람은 못 함', async () => {
+  const g = await guest(), other = await guest();
+  await talk(g, '2026-12-23T22:00:00', '별똥별 사진을 찍고 싶은데 유성우가 언제 오는지 궁금해');
+  await clock('2026-12-27T19:00:00+09:00');
+  const orig = (await g.news()).body.months[12][0];
+  await g.call(`/api/news/${orig.id}/read`, 'POST');
+  // 원래 호를 예전 방식(위키백과 출처)처럼 바꿔 두고 비교
+  const { DatabaseSync } = await import('node:sqlite');
+  const d = new DatabaseSync(path.join(dataDir, 'haru.sqlite'));
+  d.prepare("UPDATE newspapers SET title = '예전 제목', sources = '[{\"title\":\"보케\",\"url\":\"https://ko.wikipedia.org/wiki/x\"}]' WHERE id = ?").run(orig.id); d.close();
+  assert.equal((await other.call(`/api/news/${orig.id}/redraft`, 'POST')).status, 404);
+  const before = tav.calls.length;
+  assert.equal((await g.call(`/api/news/${orig.id}/redraft`, 'POST')).status, 202);
+  let st;
+  for (let i = 0; i < 100; i++) { st = (await g.call(`/api/news/${orig.id}/redraft`)).body; if (st.redraft?.status !== 'running') break; await new Promise((r) => setTimeout(r, 100)); }
+  assert.equal(st.redraft.status, 'ready');
+  assert.equal(st.current.title, '예전 제목'); // 아직 바뀌지 않음
+  assert.ok(st.redraft.draft.sources.some((s) => s.publisher === '한국천문연구원'));
+  assert.equal(st.redraft.meta.webSearches, tav.calls.length - before); assert.equal(st.redraft.meta.credits, st.redraft.meta.webSearches);
+  assert.ok(st.redraft.meta.webSearches >= 1 && st.redraft.meta.webSearches <= 5);
+  assert.ok(st.redraft.draft.image?.url);
+  assert.equal((await other.call(`/api/news/${orig.id}/redraft/apply`, 'POST')).status, 404);
+  const ap = (await g.call(`/api/news/${orig.id}/redraft/apply`, 'POST')).body;
+  assert.equal(ap.current.title, st.redraft.draft.title);
+  const after = (await g.news()).body.months[12].find((x) => x.id === orig.id);
+  assert.equal(after.issueDate, orig.issueDate); assert.equal(after.read, true); assert.equal(after.title, st.redraft.draft.title);
+  const rv = (await g.call(`/api/news/${orig.id}/redraft/revert`, 'POST')).body;
+  assert.equal(rv.current.title, '예전 제목');
+});
