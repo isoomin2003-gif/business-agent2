@@ -48,6 +48,21 @@ function upperOf(hair, back, top, side = false) {
   return cv;
 }
 
+// 머리 모양마다의 머리 크기 (틀 좌표): 머리카락 윗선 top, 이마 높이(y 80)의 좌우 끝 x0·x1 → 모자를 머리에 맞출 때 씀
+// 그림에서 바로 재므로 머리 모양을 새로 추가해도 따로 적을 필요 없음
+const headCache = new Map();
+function headBox(up, key) {
+  if (headCache.has(key)) return headCache.get(key);
+  const d = up.getContext('2d').getImageData(0, 0, FW, 140).data;
+  const solid = (x, y) => d[(y * FW + x) * 4 + 3] > 20;
+  let top = 0; while (top < 139 && ![...Array(FW).keys()].some((x) => solid(x, top))) top++;
+  const row = (y) => { let a = 0, b = FW - 1; while (a < FW && !solid(a, y)) a++; while (b > 0 && !solid(b, y)) b--; return [a, b]; };
+  const [x0, x1] = row(80);
+  const box = { top, x0, x1, cx: (x0 + x1) / 2, w: x1 - x0 };
+  headCache.set(key, box);
+  return box;
+}
+
 const hiCache = new Map();
 /** 조합·자세별 완성 그림 (240×460). 그림을 아직 못 받았으면 null → 예전 도트 그림으로 대신 */
 export function avatarHi(avatar, { pose = 'stand', frame = 0, back = false, dir = 0 } = {}) {
@@ -66,8 +81,8 @@ export function avatarHi(avatar, { pose = 'stand', frame = 0, back = false, dir 
   if (sit && back) c.drawImage(lower, 0, 0, FW, HIP + 8, 0, 0, FW, HIP + 8); // 방 의자: 다리는 의자에 가려 엉덩이까지만
   else c.drawImage(lower, 0, 0);
   c.drawImage(up, 0, 0);
-  // 상점 착용품 (모자·머리핀·안경·목도리·가방 …): 보이는 방향의 자리에
-  drawWearOn(c, wear, side ? 'side' : back ? 'back' : 'front');
+  // 상점 착용품 (모자·머리핀·안경·목도리·가방 …): 보이는 방향의 자리에. 모자는 이 머리 모양의 높이·폭에 맞춤
+  drawWearOn(c, wear, side ? 'side' : back ? 'back' : 'front', headBox(up, `${a.hair}|${back ? 1 : 0}|${side ? 1 : 0}`));
   if (wearReady(wear)) hiCache.set(key, cv); else whenWearLoaded(wear, () => {}); // 그림이 오면 다음 프레임에 다시 만듦
   return cv;
 }
