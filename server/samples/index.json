@@ -1,0 +1,567 @@
+{
+ "sampleRate": 22050,
+ "source": "FluidR3_GM.sf2 (Frank Wen, MIT)",
+ "instruments": {
+  "piano": [
+   {
+    "midi": 33,
+    "offset": 0,
+    "length": 65077
+   },
+   {
+    "midi": 39,
+    "offset": 65077,
+    "length": 65620
+   },
+   {
+    "midi": 45,
+    "offset": 130697,
+    "length": 63634
+   },
+   {
+    "midi": 51,
+    "offset": 194331,
+    "length": 65970
+   },
+   {
+    "midi": 57,
+    "offset": 260301,
+    "length": 64825
+   },
+   {
+    "midi": 63,
+    "offset": 325126,
+    "length": 62404
+   },
+   {
+    "midi": 69,
+    "offset": 387530,
+    "length": 62057
+   },
+   {
+    "midi": 75,
+    "offset": 449587,
+    "length": 62116
+   },
+   {
+    "midi": 81,
+    "offset": 511703,
+    "length": 61166
+   },
+   {
+    "midi": 87,
+    "offset": 572869,
+    "length": 58992
+   },
+   {
+    "midi": 93,
+    "offset": 631861,
+    "length": 28990
+   },
+   {
+    "midi": 99,
+    "offset": 660851,
+    "length": 36447
+   }
+  ],
+  "epiano": [
+   {
+    "midi": 42,
+    "offset": 0,
+    "length": 50694
+   },
+   {
+    "midi": 48,
+    "offset": 50694,
+    "length": 50656
+   },
+   {
+    "midi": 54,
+    "offset": 101350,
+    "length": 50608
+   },
+   {
+    "midi": 60,
+    "offset": 151958,
+    "length": 50536
+   },
+   {
+    "midi": 66,
+    "offset": 202494,
+    "length": 50150
+   },
+   {
+    "midi": 72,
+    "offset": 252644,
+    "length": 50038
+   },
+   {
+    "midi": 78,
+    "offset": 302682,
+    "length": 50018
+   },
+   {
+    "midi": 84,
+    "offset": 352700,
+    "length": 49540
+   },
+   {
+    "midi": 90,
+    "offset": 402240,
+    "length": 49542
+   }
+  ],
+  "musicbox": [
+   {
+    "midi": 60,
+    "offset": 0,
+    "length": 40131
+   },
+   {
+    "midi": 66,
+    "offset": 40131,
+    "length": 36623
+   },
+   {
+    "midi": 72,
+    "offset": 76754,
+    "length": 35806
+   },
+   {
+    "midi": 78,
+    "offset": 112560,
+    "length": 34796
+   },
+   {
+    "midi": 84,
+    "offset": 147356,
+    "length": 31849
+   },
+   {
+    "midi": 90,
+    "offset": 179205,
+    "length": 28246
+   },
+   {
+    "midi": 96,
+    "offset": 207451,
+    "length": 28335
+   }
+  ],
+  "glock": [
+   {
+    "midi": 72,
+    "offset": 0,
+    "length": 39608
+   },
+   {
+    "midi": 78,
+    "offset": 39608,
+    "length": 39605
+   },
+   {
+    "midi": 84,
+    "offset": 79213,
+    "length": 39604
+   },
+   {
+    "midi": 90,
+    "offset": 118817,
+    "length": 39611
+   },
+   {
+    "midi": 96,
+    "offset": 158428,
+    "length": 39610
+   }
+  ],
+  "bells": [
+   {
+    "midi": 60,
+    "offset": 0,
+    "length": 66079
+   },
+   {
+    "midi": 66,
+    "offset": 66079,
+    "length": 66087
+   },
+   {
+    "midi": 72,
+    "offset": 132166,
+    "length": 66086
+   },
+   {
+    "midi": 78,
+    "offset": 198252,
+    "length": 64514
+   },
+   {
+    "midi": 84,
+    "offset": 262766,
+    "length": 65926
+   }
+  ],
+  "nylon": [
+   {
+    "midi": 40,
+    "offset": 0,
+    "length": 50603
+   },
+   {
+    "midi": 46,
+    "offset": 50603,
+    "length": 50606
+   },
+   {
+    "midi": 52,
+    "offset": 101209,
+    "length": 50594
+   },
+   {
+    "midi": 58,
+    "offset": 151803,
+    "length": 50602
+   },
+   {
+    "midi": 64,
+    "offset": 202405,
+    "length": 50607
+   },
+   {
+    "midi": 70,
+    "offset": 253012,
+    "length": 50597
+   },
+   {
+    "midi": 76,
+    "offset": 303609,
+    "length": 46346
+   },
+   {
+    "midi": 82,
+    "offset": 349955,
+    "length": 45687
+   }
+  ],
+  "steel": [
+   {
+    "midi": 40,
+    "offset": 0,
+    "length": 50566
+   },
+   {
+    "midi": 46,
+    "offset": 50566,
+    "length": 50559
+   },
+   {
+    "midi": 52,
+    "offset": 101125,
+    "length": 50577
+   },
+   {
+    "midi": 58,
+    "offset": 151702,
+    "length": 50589
+   },
+   {
+    "midi": 64,
+    "offset": 202291,
+    "length": 50616
+   },
+   {
+    "midi": 70,
+    "offset": 252907,
+    "length": 50570
+   },
+   {
+    "midi": 76,
+    "offset": 303477,
+    "length": 40942
+   },
+   {
+    "midi": 82,
+    "offset": 344419,
+    "length": 40985
+   }
+  ],
+  "harp": [
+   {
+    "midi": 36,
+    "offset": 0,
+    "length": 57246
+   },
+   {
+    "midi": 42,
+    "offset": 57246,
+    "length": 57252
+   },
+   {
+    "midi": 48,
+    "offset": 114498,
+    "length": 57253
+   },
+   {
+    "midi": 54,
+    "offset": 171751,
+    "length": 57244
+   },
+   {
+    "midi": 60,
+    "offset": 228995,
+    "length": 57250
+   },
+   {
+    "midi": 66,
+    "offset": 286245,
+    "length": 57247
+   },
+   {
+    "midi": 72,
+    "offset": 343492,
+    "length": 57248
+   },
+   {
+    "midi": 78,
+    "offset": 400740,
+    "length": 57238
+   },
+   {
+    "midi": 84,
+    "offset": 457978,
+    "length": 27425
+   },
+   {
+    "midi": 90,
+    "offset": 485403,
+    "length": 29106
+   }
+  ],
+  "flute": [
+   {
+    "midi": 60,
+    "offset": 0,
+    "length": 72150
+   },
+   {
+    "midi": 66,
+    "offset": 72150,
+    "length": 72233
+   },
+   {
+    "midi": 72,
+    "offset": 144383,
+    "length": 71664
+   },
+   {
+    "midi": 78,
+    "offset": 216047,
+    "length": 72054
+   },
+   {
+    "midi": 84,
+    "offset": 288101,
+    "length": 72076
+   },
+   {
+    "midi": 90,
+    "offset": 360177,
+    "length": 72249
+   },
+   {
+    "midi": 96,
+    "offset": 432426,
+    "length": 72384
+   }
+  ],
+  "strings": [
+   {
+    "midi": 36,
+    "offset": 0,
+    "length": 101354
+   },
+   {
+    "midi": 42,
+    "offset": 101354,
+    "length": 101356
+   },
+   {
+    "midi": 48,
+    "offset": 202710,
+    "length": 101350
+   },
+   {
+    "midi": 54,
+    "offset": 304060,
+    "length": 101346
+   },
+   {
+    "midi": 60,
+    "offset": 405406,
+    "length": 101344
+   },
+   {
+    "midi": 66,
+    "offset": 506750,
+    "length": 101354
+   },
+   {
+    "midi": 72,
+    "offset": 608104,
+    "length": 101340
+   },
+   {
+    "midi": 78,
+    "offset": 709444,
+    "length": 101290
+   },
+   {
+    "midi": 84,
+    "offset": 810734,
+    "length": 101344
+   }
+  ],
+  "cello": [
+   {
+    "midi": 31,
+    "offset": 0,
+    "length": 85148
+   },
+   {
+    "midi": 37,
+    "offset": 85148,
+    "length": 85103
+   },
+   {
+    "midi": 43,
+    "offset": 170251,
+    "length": 84950
+   },
+   {
+    "midi": 49,
+    "offset": 255201,
+    "length": 84173
+   },
+   {
+    "midi": 55,
+    "offset": 339374,
+    "length": 85063
+   },
+   {
+    "midi": 61,
+    "offset": 424437,
+    "length": 84312
+   }
+  ],
+  "bass": [
+   {
+    "midi": 28,
+    "offset": 0,
+    "length": 37249
+   },
+   {
+    "midi": 34,
+    "offset": 37249,
+    "length": 36912
+   },
+   {
+    "midi": 40,
+    "offset": 74161,
+    "length": 36889
+   },
+   {
+    "midi": 46,
+    "offset": 111050,
+    "length": 36509
+   },
+   {
+    "midi": 52,
+    "offset": 147559,
+    "length": 36395
+   },
+   {
+    "midi": 58,
+    "offset": 183954,
+    "length": 36433
+   }
+  ],
+  "drum-kick": [
+   {
+    "midi": 36,
+    "offset": 0,
+    "length": 6185
+   }
+  ],
+  "drum-rim": [
+   {
+    "midi": 37,
+    "offset": 0,
+    "length": 6515
+   }
+  ],
+  "drum-snare": [
+   {
+    "midi": 38,
+    "offset": 0,
+    "length": 9120
+   }
+  ],
+  "drum-hat": [
+   {
+    "midi": 42,
+    "offset": 0,
+    "length": 5447
+   }
+  ],
+  "drum-ohat": [
+   {
+    "midi": 46,
+    "offset": 0,
+    "length": 15375
+   }
+  ],
+  "drum-ride": [
+   {
+    "midi": 51,
+    "offset": 0,
+    "length": 26389
+   }
+  ],
+  "drum-shaker": [
+   {
+    "midi": 70,
+    "offset": 0,
+    "length": 2061
+   }
+  ],
+  "drum-tamb": [
+   {
+    "midi": 54,
+    "offset": 0,
+    "length": 7760
+   }
+  ],
+  "drum-brush": [
+   {
+    "midi": 38,
+    "offset": 0,
+    "length": 7326
+   }
+  ],
+  "drum-bkick": [
+   {
+    "midi": 36,
+    "offset": 0,
+    "length": 6617
+   }
+  ],
+  "drum-chime": [
+   {
+    "midi": 81,
+    "offset": 0,
+    "length": 30805
+   }
+  ]
+ }
+}

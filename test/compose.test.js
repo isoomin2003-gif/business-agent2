@@ -116,3 +116,39 @@ test('작곡 → 나만 미리 듣기 → 신청 → 라디오 재생 정보', a
     a.close(); b.close();
   } finally { proc.kill(); orr2.close(); fs.rmSync(dataDir, { recursive: true, force: true }); }
 });
+
+// ── 자연 악기 합성 (FluidR3 샘플) ──
+import { normalizeArrangement, planNatural, renderNatural, samplesAvailable, _test as inst } from '../server/instruments.js';
+import { synthesize } from '../server/compose.js';
+
+test('자연 악기: 편곡 정리·길이 30초~1분·옛 형식 악보도 재생', () => {
+  assert.ok(samplesAvailable());
+  const bad = normalizeArrangement({ lead: 'violin', harmony: 'x', pattern: 1, drums: 'metal', swing: 9, energy: -3 }, normalizeScore(scoreOf('잔잔')));
+  assert.equal(bad.lead, 'piano'); assert.ok(bad.swing <= 1 && bad.energy >= 1);
+  assert.equal(normalizeArrangement({ lead: 'square' }, normalizeScore(scoreOf('잔잔'))).lead, 'epiano'); // 예전 이름 → 비슷한 악기
+  for (const bpm of [60, 68, 80, 96, 116, 140]) {
+    for (const extra of [{}, { lead: 'flute', harmony: 'strings', pattern: 'sustain', drums: 'brush' }, { lead: 'steel', pattern: 'strum', drums: 'beat', energy: 5 }]) {
+      const raw = { ...scoreOf('잔잔'), bpm, ...extra };
+      const s = normalizeScore(raw);
+      const out = synthesize(s, raw);
+      assert.equal(out.engine, 'natural');
+      const sec = out.samples.length / SAMPLE_RATE;
+      assert.ok(sec >= MIN_SEC && sec <= MAX_SEC, `${bpm}bpm → ${sec}s`);
+      let peak = 0; for (const v of out.samples) { assert.ok(Number.isFinite(v)); peak = Math.max(peak, Math.abs(v)); }
+      assert.ok(peak > 0.05 && peak <= 1);
+    }
+  }
+});
+
+test('자연 악기: 샘플이 없거나 COMPOSE_ENGINE=legacy면 예전 합성으로', () => {
+  const raw = scoreOf('신나는'); const s = normalizeScore(raw);
+  assert.equal(synthesize(s, raw, 'legacy').engine, 'legacy');
+  inst.setSampleDir('/nonexistent-dir');
+  try {
+    const out = synthesize(s, raw);
+    assert.equal(out.engine, 'legacy');
+    const sec = out.samples.length / SAMPLE_RATE;
+    assert.ok(sec >= MIN_SEC && sec <= MAX_SEC);
+  } finally { inst.setSampleDir(inst.defaultDir); }
+  assert.equal(synthesize(s, raw).engine, 'natural');
+});
