@@ -85,15 +85,19 @@
 ## 4. 기술 구성과 실행 방법
 
 ### 사용 기술
-| 영역 | 기술 |
+
+| 구분 | 사용 기술 및 활용 목적 |
 |---|---|
-| 서버 | Node.js 22 (ESM), Express 4, Socket.IO 4 (실시간 접속·이동·말풍선·라디오·별똥별), Multer 2 (영상 업로드) |
-| 데이터베이스 | 배포: **PostgreSQL(Supabase)** — `DATABASE_URL` 이 있으면 사용, 공개 API에 노출되지 않는 `haru` 스키마 + RLS<br>로컬: **SQLite** — Node 내장 `node:sqlite`. 두 경우 모두 `migrations/<db>/*.sql` 자동 적용 |
-| 영상 저장소 | 배포: **Supabase Storage 비공개 버킷** `diary-videos` — 서버가 소유자를 확인한 뒤 5분짜리 서명 주소로 재생<br>로컬: `DATA_DIR/videos/<사용자ID>/` (공개 폴더 밖), 소유자 확인 후 Range 스트리밍 |
-| 프런트엔드 | 빌드 도구 없는 바닐라 JS 모듈 + Canvas 2D 픽셀 아트(320×180 → 정수 배율 확대), 공원 자연음은 Web Audio로 합성 |
-| AI | OpenRouter Chat Completions (기본 모델 `anthropic/claude-haiku-5.5`, 환경변수로 변경) |
-| 계정 | 게스트 = 브라우저 쿠키의 임의 토큰(서버엔 SHA-256 해시만, `sessions` 표). 정식 계정 = 같은 `users` 행에 정규화한 닉네임(유일)과 **scrypt 비밀번호 해시**(계정마다 무작위 소금)를 더함 → 게스트 기록이 그대로 이어짐. 로그인마다 새 세션, 로그아웃은 그 브라우저 세션만 삭제, 개인 API 응답은 `Cache-Control: no-store` |
-| 테스트 | `node:test` 42개(서버·계정·접속자 수·소원 나무·벤치 좌석·RAG·새 노래 추천·AI 작곡·길찾기·재시작 보존. SQLite 모드 41개 + `TEST_DATABASE_URL` 지정 시 PostgreSQL 보존 테스트 1개), Playwright(브라우저 시나리오 — 개발 중 실행) |
+| 프런트엔드 | HTML, CSS, JavaScript, Canvas API를 활용한 픽셀 아트 화면 구현 |
+| 백엔드 | Node.js, Express를 활용한 서버 구축 |
+| 실시간 통신 | Socket.IO를 활용한 사용자 간 이동, 채팅 및 라디오 동기화 |
+| 데이터베이스 | PostgreSQL(Supabase), SQLite(로컬 환경) |
+| 파일 저장 | Supabase Storage를 활용한 사진 및 영상 보관 |
+| AI | OpenRouter API를 활용한 대화, 기억 찾기, 주간신문 제작 및 작곡 |
+| 웹 검색 | Tavily API를 활용한 주간신문 자료 검색 |
+| 이미지 검색 | Wikimedia Commons, Openverse |
+| 시간 연동 | 서울의 일출·일몰 시각을 활용한 배경 변화 |
+| 배포 | Render |
 
 ### 필요한 프로그램
 - **Node.js 22.13 이상** (`node:sqlite` 사용, 개발·검증은 22.23.5) · npm 10 이상
