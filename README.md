@@ -99,31 +99,21 @@
 | 시간 연동 | 서울의 일출·일몰 시각을 활용한 배경 변화 |
 | 배포 | Render |
 
-### 필요한 프로그램
-- **Node.js 22.13 이상** (`node:sqlite` 사용, 개발·검증은 22.23.5) · npm 10 이상
-- 브라우저: 최신 Chrome / Edge / Safari / Firefox
+### 실행 방법
 
-### 새 환경에서 실행
+Node.js 22.13 이상과 npm 10 이상이 필요합니다.
+
 ```bash
 git clone https://github.com/isoomin2003-gif/business-agent2 haru-hanjang
-```
-```bash
 cd haru-hanjang
-```
-```bash
 npm install
-```
-```bash
 cp .env.example .env
-```
-```bash
 npm start
 ```
-브라우저에서 <http://localhost:3000> 을 엽니다. 첫 실행 때 `data/haru.sqlite` 가 만들어지고 마이그레이션이 자동 적용됩니다(`npm run migrate` 로 따로 실행 가능). 테스트는 `npm test`.
 
-> 로컬에서는 `NODE_ENV` 를 비워 두세요. `NODE_ENV=production` 이면 게스트 쿠키에 `Secure` 가 붙어 **HTTPS에서만** 동작합니다(배포 환경용).
+실행 후 브라우저에서 http://localhost:3000에 접속합니다.
 
-자세한 개발 환경 설정 및 배포 방법은 [SETUP.md](./SETUP.md)를 참고해 주세요.
+AI 기능을 이용하려면 OpenRouter API 키가 필요합니다. 자세한 환경변수 설정 및 배포 방법은 [SETUP.md](./SETUP.md)를 참고해 주세요.
 
 **남아 있는 제약**
 - 15분간 접속이 없으면 Render 서버가 잠들어 **첫 접속이 약 1분** 걸립니다. 발표 몇 분 전에 열어 두세요.
