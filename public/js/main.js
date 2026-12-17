@@ -14,7 +14,7 @@ import { openDiary, forgetEntry } from './ui/diary.js';
 import { openDeskChat } from './ui/chat.js';
 import { openNewsstand } from './ui/newsstand.js';
 import { openAvatarMaker, paintMini } from './ui/avatarmaker.js';
-import { openBookshelf } from './ui/bookshelf.js';
+import { openBookshelf, preloadBookshelf } from './ui/bookshelf.js';
 import { openBook } from './ui/book.js';
 import { openPlaces, openRadio, openTree, openStarWish, openWish, openMyWishes } from './ui/outdoor.js';
 import { openManual } from './ui/manual.js';
@@ -352,6 +352,7 @@ function enterGame() {
   setInterval(tickSounds, 110);
   enterRoom('center');
   refreshShop(); // 코인·산 소품·착용품
+  preloadBookshelf(); // 책장 화면 그림을 미리 (누르면 바로 보이게)
   // 처음 온 사람에게는 사용 설명서를 한 번 펼쳐 줌 (이후엔 상단 책 버튼으로)
   if (!store.get('manualSeen')) { store.set('manualSeen', true); openManual(0); }
 }

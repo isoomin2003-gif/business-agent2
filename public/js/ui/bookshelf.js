@@ -41,10 +41,30 @@ const SLOT_PC = [[286, 384, 311], [428, 384, 305], [569, 384, 324], [711, 384, 3
 const SLOT_M = [[286, 384], [428, 384], [569, 384], [230, 744], [372, 744], [514, 744],
   [230, 1104], [372, 1104], [514, 1104], [134, 1468], [276, 1468], [418, 1468]];
 const RIBBON = new Set([4, 10]);
+// 책장 그림은 방에 들어오면 미리 받아 둠 → 책장을 누르면 바로 한꺼번에 보임
+const pad2 = (n) => String(n).padStart(2, '0');
+const COMMON_IMGS = ['shelf-pc.webp', 'shelf-m.webp', 'plant.webp', 'cat.webp', 'label.webp', 'ribbon.webp', 'arrow-l.webp', 'arrow-r.webp',
+  'book-base.webp', 'book-base-mid.webp', ...Array.from({ length: 12 }, (_, i) => `icon-${pad2(i + 1)}.png`)].map((f) => `${IMG}/${f}`);
+const COLOR_IMGS = BOOK_COLORS.flatMap((c) => [`${IMG}/book-${c}.webp`, `${IMG}/book-${c}-mid.webp`]);
+const loaded = new Map(); // url → Promise (받아서 그릴 준비까지)
+function loadImg(url) {
+  if (!loaded.has(url)) {
+    const im = new Image(); im.decoding = 'async'; im.src = url;
+    loaded.set(url, (im.decode ? im.decode() : new Promise((ok, no) => { im.onload = ok; im.onerror = no; })).catch(() => {}));
+  }
+  return loaded.get(url);
+}
+/** 방에 들어온 뒤 한가할 때: 책장 화면 그림을 모두 미리 받아 둠 (약 350KB, 한 번만) */
+export function preloadBookshelf() {
+  const run = () => [...COMMON_IMGS, ...COLOR_IMGS].forEach(loadImg);
+  if ('requestIdleCallback' in window) requestIdleCallback(run, { timeout: 3000 }); else setTimeout(run, 800);
+}
+/** urls가 모두 준비되거나 ms가 지나면 */
+const ready = (urls, ms = 2500) => Promise.race([Promise.all(urls.map(loadImg)), new Promise((r) => setTimeout(r, ms))]);
 const MONTH_ICON = ['눈꽃', '하트', '새싹', '벚꽃', '나뭇잎', '우산', '조개', '해바라기', '초승달과 별', '단풍잎', '도토리', '크리스마스트리'];
 const bookHtml = (i) => {
   const mo = i + 1, [x, y, h] = SLOT_PC[i], [xm, ym] = SLOT_M[i];
-  return `<button type="button" class="bs-book" data-m="${mo}" style="--x:${x};--y:${y};--xm:${xm};--ym:${ym};--h:${h}">
+  return `<button type="button" class="bs-book" data-m="${mo}" style="--x:${x};--y:${y};--xm:${xm};--ym:${ym};--h:${h};--img:url(${IMG}/book-base.webp);--mid:url(${IMG}/book-base-mid.webp)">
     <i class="bs-t"></i><i class="bs-m"></i><i class="bs-b"></i>
     ${RIBBON.has(mo) ? '<i class="bs-ribbon"></i>' : ''}
     <span class="bs-label">${mo}월</span>
@@ -57,7 +77,7 @@ const yearShelfHtml = () => `<div class="bs" id="bs">
     <b class="bs-year" id="ys-year" aria-live="polite">…</b>
     <button type="button" class="bs-arrow" data-dy="1" aria-label="다음 해 책장"><img src="${IMG}/arrow-r.webp" alt="" draggable="false"></button>
   </div>
-  <div class="bs-case" id="ys-case">
+  <div class="bs-case bs-wait" id="ys-case">
     <img class="bs-shelf pc" src="${IMG}/shelf-pc.webp" alt="" draggable="false">
     <img class="bs-shelf mo" src="${IMG}/shelf-m.webp" alt="" draggable="false">
     ${Array.from({ length: 12 }, (_, i) => bookHtml(i)).join('')}
@@ -99,22 +119,27 @@ export async function openBookshelf({ onOpenMonth, onOpenExample, startMode = 'm
   // 연도별 책장: 올해 책장으로 열고(책을 읽고 돌아오면 보던 해), 〈 〉로 기록이 있는 해를 오감. 책 자리·책장 크기는 늘 같음
   let shown = null, info = null, years = [];
   async function showYear(year) {
-    try { info = await api(`/api/books${year ? `?year=${year}` : ''}`); } catch (e) { toast(e.message); return; }
+    try { info = await api(`/api/books${year ? `?year=${year}` : ''}`); } catch (e) { toast(e.message); $('#ys-case').classList.remove('bs-wait'); return; }
     shown = info.year;
     years = [...new Set([...info.years.map(Number), info.thisYear])].filter((y) => y <= info.thisYear).sort((a, b) => a - b);
     $('#ys-year').textContent = `${shown}년`;
     m.$('[data-dy="-1"]').disabled = !years.some((y) => y < shown);
     m.$('[data-dy="1"]').disabled = !years.some((y) => y > shown);
     const has = new Map(info.books.map((b) => [b.month, b]));
+    const colorOf = (mo) => { const b = has.get(mo); return b ? (BOOK_COLORS.includes(b.color) ? b.color : `m${mo}`) : 'base'; };
+    const colors = [...new Set(Array.from({ length: 12 }, (_, i) => colorOf(i + 1)))];
+    await ready([...COMMON_IMGS, ...colors.flatMap((c) => [`${IMG}/book-${c}.webp`, `${IMG}/book-${c}-mid.webp`])]);
+    if (!m.el.isConnected) return;
     m.$$('.bs-book').forEach((el) => {
       const mo = Number(el.dataset.m), b = has.get(mo);
-      const color = b ? (BOOK_COLORS.includes(b.color) ? b.color : `m${mo}`) : 'base';
+      const color = colorOf(mo);
       el.classList.toggle('on', !!b);
       el.style.setProperty('--img', `url(${IMG}/book-${color}.webp)`);
       el.style.setProperty('--mid', `url(${IMG}/book-${color}-mid.webp)`);
       el.setAttribute('aria-label', `${shown}년 ${mo}월 다이어리${b ? `, ${b.count}장` : ', 아직 기록 없음'}`);
       el.title = `${mo}월${b ? ` · ${b.count}장` : ' · 아직 기록 없음'}`;
     });
+    $('#ys-case').classList.remove('bs-wait');
   }
   m.$$('.bs-book').forEach((el) => el.addEventListener('click', () => {
     const mo = Number(el.dataset.m);

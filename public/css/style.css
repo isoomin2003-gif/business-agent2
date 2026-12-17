@@ -940,3 +940,7 @@ html.modal-open, html.modal-open body { overflow: hidden; }
   .bs-head { gap: 18px; }
   .shelf-modal .close { margin-bottom: -40px; }
 }
+/* 책장 그림·기록이 준비될 때까지 책장 안을 숨겼다가 한 번에 (글자만 먼저 보이지 않게) */
+.bs-case > * { transition: opacity .18s ease-out; }
+.bs-case.bs-wait > * { opacity: 0; transition: none; }
+.bs-case.bs-wait { background: radial-gradient(ellipse at center, rgba(120, 70, 40, .18), transparent 70%); }
