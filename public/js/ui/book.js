@@ -1,6 +1,7 @@
 // 월별 책: 페이지마다 날짜, 한 문장, 사진 또는 영상 (+ 내 페이지 삭제)
 import { api, koDate, esc } from '../api.js';
 import { openModal, toast } from './modal.js';
+import { mediaHtml, bindMediaZoom } from './media.js';
 
 export function openBook({ title, entries, index = 0, example = false, onDeleted, onClose }) {
   let i = Math.max(0, Math.min(index, entries.length - 1));
@@ -17,10 +18,9 @@ export function openBook({ title, entries, index = 0, example = false, onDeleted
             <div class="row" style="margin-top:6px"><button class="btn btn-small" id="b-yes" style="background:#c8553d;color:#fff">삭제</button><button class="btn btn-small" id="b-no">취소</button></div>
           </div>
         </div>`}</div>
-      <div class="right"><div class="video-box">${e.mediaType === 'photo'
-        ? `<img src="${esc(e.videoUrl)}" alt="${koDate(e.date)}의 사진">`
-        : `<video src="${esc(e.videoUrl)}#t=0.1" ${e.poster ? `poster="${esc(e.poster)}"` : ''} controls playsinline preload="metadata"></video>`}</div></div>
+      <div class="right"><div class="video-box has-media">${mediaHtml({ url: e.videoUrl, type: e.mediaType === 'photo' ? 'photo' : 'video', alt: `${koDate(e.date)}의 사진`, poster: e.poster })}</div></div>
     </div>`;
+    bindMediaZoom(m.$('#b-page .video-box'));
     m.$('#b-num').textContent = `${i + 1} / ${entries.length}`;
     m.$('#b-prev').disabled = i === 0; m.$('#b-next').disabled = i === entries.length - 1;
     if (example) return;

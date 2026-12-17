@@ -1,5 +1,6 @@
 // 책상: 오늘의 다이어리 쓰기/수정 — 내가 고른 사진 또는 영상 하나 + 한 문장 (샘플 영상 없음: 새 페이지의 첨부 칸은 비어 있음)
 import { api, uploadVideo, localToday, koDate, store, esc } from '../api.js';
+import { mediaHtml, bindMediaZoom } from './media.js';
 import { openModal, toast } from './modal.js';
 
 const MAX = 100;
@@ -68,9 +69,11 @@ export async function openDiary({ onViewInShelf, onSaved, onReward } = {}) {
   const setStatus = (msg, kind = '') => { status.textContent = msg; status.className = `status ${kind}`; };
   // 미리보기: 사진은 이미지, 영상은 기존처럼 재생 가능한 영상. 첨부가 있으면 '지우기'와 '바꾸기'
   const showVideo = (url, type = draft.mediaType) => {
-    $('#d-video').innerHTML = !url ? '<span>오늘 가장 기억에 남는 순간의 사진이나 영상을 골라 주세요</span>'
-      : type === 'photo' ? `<img src="${esc(url)}" alt="오늘의 사진 미리보기">`
-        : `<video src="${esc(url)}#t=0.1" controls playsinline preload="metadata"></video>`;
+    const box = $('#d-video');
+    box.innerHTML = !url ? '<span>오늘 가장 기억에 남는 순간의 사진이나 영상을 골라 주세요</span>'
+      : mediaHtml({ url, type, alt: '오늘의 사진 미리보기' });
+    box.classList.toggle('has-media', !!url); // 사진·영상이 있으면 원본 비율대로 칸 높이가 바뀜
+    bindMediaZoom(box);
     $('#d-clear').disabled = !url; // 숨기지 않고 비활성화만 (버튼 줄이 움직이지 않게)
   };
   /** 저장 전 첨부를 바꾸거나 지울 때, 아직 어느 일기에도 쓰이지 않은 이전 파일은 서버에서 지움 */
