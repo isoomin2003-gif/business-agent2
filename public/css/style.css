@@ -971,8 +971,11 @@ html.modal-open, html.modal-open body { overflow: hidden; }
 }
 /* 크게 보기: 화면 가득, 원본 비율 그대로 */
 .media-lightbox { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
-  background: rgba(10, 7, 5, .9); animation: fadein .15s; overscroll-behavior: contain; touch-action: pinch-zoom; }
+  background: rgba(10, 7, 5, .95); animation: fadein .15s; overscroll-behavior: contain; touch-action: pinch-zoom; }
 .media-lightbox img, .media-lightbox video { display: block; max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); width: auto; height: auto; object-fit: contain; border-radius: 4px; box-shadow: 0 10px 40px rgba(0, 0, 0, .5); }
 .media-lightbox img { cursor: zoom-out; }
 .media-lb-close { position: fixed; top: max(10px, env(safe-area-inset-top)); right: 10px; z-index: 1; width: 44px; height: 44px; padding: 0; border: 2px solid #f6ecd6; border-radius: 8px;
   background: rgba(30, 20, 14, .7); color: #f6ecd6; font-size: 26px; line-height: 1; cursor: pointer; }
+/* 크게 보기: 닫기 버튼은 사진 위쪽 띠에만 (사진을 가리지 않게) */
+.media-lightbox { --lb-top: calc(max(10px, env(safe-area-inset-top)) + 54px); padding-top: var(--lb-top); }
+.media-lightbox img, .media-lightbox video { max-height: calc(100dvh - var(--lb-top) - max(12px, env(safe-area-inset-bottom))); }
