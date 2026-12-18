@@ -37,8 +37,13 @@ export const PROMPT = `너는 '하루 한 장' 옥상 라디오의 AI 작곡가�
 - 이미 있는 유명한 곡의 멜로디를 쓰지 말고 새로 지어.
 - 형식 (다른 설명 없이 JSON 하나만):
 {"title":"한국어 곡 제목(12자 이내)","mood":"어떤 분위기·악기로 만들었는지 한국어 한 줄(30자 이내)","bpm":60~132,"key":"C|C#|D|Eb|E|F|F#|G|Ab|A|Bb|B","scale":"major|minor|dorian|pentatonic|minor_pentatonic",
- "lead":"${PROMPT_LISTS.lead.join('|')}","color":"${PROMPT_LISTS.color.join('|')}","harmony":"${PROMPT_LISTS.harmony.join('|')}","pattern":"${PROMPT_LISTS.pattern.join('|')}","bass":"${PROMPT_LISTS.bass.join('|')}","pad":"${PROMPT_LISTS.pad.join('|')}","drums":"${PROMPT_LISTS.drums.join('|')}","sevenths":true|false,"swing":0~1,"energy":1~5,
+ "style":"acoustic|gamebgm","lead":"${PROMPT_LISTS.lead.join('|')}","color":"${PROMPT_LISTS.color.join('|')}","harmony":"${PROMPT_LISTS.harmony.join('|')}","pattern":"${PROMPT_LISTS.pattern.join('|')}","bass":"${PROMPT_LISTS.bass.join('|')}","pad":"${PROMPT_LISTS.pad.join('|')}","drums":"${PROMPT_LISTS.drums.join('|')}","sevenths":true|false,"swing":0~1,"energy":1~5,
  "sections":{"A":{"chords":[4개],"melody":[[음,길이],...]},"B":{"chords":[4개],"melody":[[음,길이],...]}},"form":["A","A","B","A"]}
+- style(편곡 스타일): 먼저 문장 전체의 의미·감정·장면을 읽고 둘 중 하나를 골라. 단어 하나만 보고 정하지 말고, 문장이 전하는 느낌 전체로 판단해(예: '비'가 있어도 설레는 문장이면 gamebgm, '아침'이어도 지친 마음을 달래는 문장이면 acoustic).
+  · acoustic 따뜻한 어쿠스틱: 차분한·감성적인·따뜻한·위로·추억·편안한 분위기. 부드러운 piano 멜로디 + 손가락으로 한 음씩 튕기는 nylon 기타(fingerpick) 중심, drums는 none이나 shaker 정도, color·pad는 보통 none, 7화음으로 포근하게.
+  · gamebgm 감성 게임 BGM: 몽환적인·아기자기한·신나는·설레는·동화 같은 분위기. musicbox·celesta·kalimba·vibes 멜로디 + 부드러운 piano 반주(arpeggio·bounce), color에 멜로디와 다른 맑은 건반, 잔잔하면 warmpad, 경쾌하면 낮은 bass와 shaker·soft 타악기.
+  · 사용자가 악기나 스타일을 직접 말하면(예: 기타로, 오르골로, 피아노만, 로파이, 게임 음악처럼) 그 요청을 먼저 따르고, 그에 가까운 style을 골라.
+  · 어느 쪽인지 판단하기 어려우면 gamebgm.
 - 악기: piano 부드러운 피아노, epiano 전자 피아노(로파이·재즈), musicbox 오르골, celesta 첼레스타(맑고 은은한 건반), vibes 비브라폰(몽환적인 재즈), kalimba 칼림바(아기자기), marimba 마림바(통통 튀는 나무 소리), glock 글로켄슈필, bells 종소리, nylon 클래식 기타, steel 어쿠스틱 기타, harp 하프, flute 플루트, warmpad 따뜻한 패드, strings 현악기, cello 첼로, bass 콘트라베이스.
 - lead는 멜로디, color는 마지막 반복에서 멜로디를 한 옥타브 위로 여리게 겹치는 장식 악기(없으면 none), harmony는 반주 악기, bass는 낮은 음, pad는 B 구간에만 뒤에 여리게 까는 소리.
 - 동시에 울리는 악기는 적게: 멜로디 + 반주 하나를 기본으로, 베이스나 패드는 꼭 필요할 때만 하나. 잔잔한 곡은 피아노 하나로 멜로디와 반주를 다 해도 좋아(harmony도 piano, bass·pad·drums는 none).
@@ -46,7 +51,8 @@ export const PROMPT = `너는 '하루 한 장' 옥상 라디오의 AI 작곡가�
 - drums(모두 가볍게): none 없음, brush 브러시로 살살, shaker 셰이커만, soft 셰이커와 작은 림, lofi 느슨한 로파이, jingle 탬버린·방울(축제·겨울).
 - sevenths: true면 7화음(재즈 피아노·로파이처럼 포근), false면 3화음(산뜻). swing: 0이면 곧게, 0.3~0.6이면 살짝 통통 튀게. energy: 1 아주 여림 ~ 5 경쾌함(4~5도 시끄럽지 않게).
 - 문장의 분위기마다 악기·빠르기·조성·반주·리듬을 다르게 골라. 같은 편성을 반복하지 말고 문장에 담긴 장면·시간·날씨·감정을 반영해.
-  참고 예시(그대로 쓰지 말고 문장에 맞게 응용): 비 오는 밤→따뜻한 조명 아래 부드러운 피아노, 여백 많게 / 신나는 아침→햇살 같은 피아노와 손가락으로 튕기는 기타, 가벼운 셰이커 / 잠들기 전→느린 오르골이나 첼레스타와 따뜻한 패드 / 여름 산책→칼림바·마림바와 통통 튀는 리듬 / 새벽 옥상→몽환적인 전자 피아노·비브라폰과 잔잔한 로파이 / 크리스마스→첼레스타·종소리와 부드러운 방울.
+  참고 예시(악보를 그대로 쓰지 말고 편성 방향만 참고): 비 오는 밤 조용히 일기 쓰기→acoustic, 부드러운 피아노와 손가락 기타, 여백 많게 / 오랜 친구와의 추억→acoustic, 피아노와 기타, 7화음 / 설레는 아침→gamebgm, 칼림바와 통통 튀는 피아노, 셰이커 / 잠들기 전 동화 같은 밤→gamebgm, 오르골과 피아노, 따뜻한 패드 / 새벽 옥상의 몽환적인 야경→gamebgm, 비브라폰과 전자 피아노, 잔잔한 로파이 / 크리스마스→gamebgm, 첼레스타·종소리와 부드러운 방울.
+- 같은 문장이 다시 와도 매번 새로운 멜로디·화음 진행·리듬·조성·빠르기를 새로 지어. 예시나 앞서 만든 곡을 되풀이하지 마.
 - chords: 마디마다 음계의 몇 번째 음 위의 화음인지 1~7 (예: [1,6,2,5], [4,3,2,5]). A와 B의 화음 진행을 다르게. 단조는 슬프기만 하지 않게, 장조의 6·2·3도 화음으로 포근함을 내도 좋아.
 - melody: [음, 길이] 목록. 음은 음계의 몇 번째 음(1=으뜸음, 8=한 옥타브 위 으뜸음, 최대 12 정도까지만), 0은 쉼표. 길이는 16분음표 개수(1~16, 4=4분음표). 한 구간(A 또는 B)의 길이 합은 정확히 64(4마디).
 - 멜로디는 노래하듯 단순하게: 구간마다 8~16개 음, 4분음표 이상의 긴 음을 많이 쓰고 16분음표 연속은 피해. 2마디마다 긴 음으로 쉬어 가고, 구간마다 쉼표(0)를 2개 이상 넣어 여백을 둬. 음역은 한 옥타브 반 안에서, 마디 끝은 화음에 맞는 음으로.
@@ -100,7 +106,8 @@ export async function compose(rawText, ownerId) {
     try { score = normalizeScore(last.json); } catch { last = { ok: false, status: 'bad_score' }; }
   }
   if (!score) return { status: last?.status || 'api_error' };
-  const { samples, lead } = synthesize(score, last.json);
+  const { samples, lead, style, engine } = synthesize(score, last.json);
+  console.log(`[compose] style=${style} lead=${lead} engine=${engine}`); // 사용자 문장·닉네임은 남기지 않음
   const id = crypto.randomBytes(9).toString('base64url');
   const key = `compositions/${ownerId}/${id}.wav`;
   fs.mkdirSync(TMP_DIR, { recursive: true });
@@ -122,17 +129,17 @@ export async function compose(rawText, ownerId) {
 }
 
 /** 악보 → 소리. 실제 악기 샘플로 연주하고, 실패하면(샘플 파일 문제 등) 기존 파형 합성으로 */
-export function synthesize(score, raw, engine = ENGINE) {
-  const arr = normalizeArrangement(raw, score);
+export function synthesize(score, raw, engine = ENGINE, seed = crypto.randomInt(1, 2 ** 31)) {
+  const arr = { ...normalizeArrangement(raw, score), seed };
   if (engine !== 'legacy') {
     try {
       const samples = renderNatural(score, arr);
-      if (samples.length && samples.every((v) => Number.isFinite(v))) return { samples, lead: arr.lead, engine: 'natural', arr };
+      if (samples.length && samples.every((v) => Number.isFinite(v))) return { samples, lead: arr.lead, style: arr.style, engine: 'natural', arr };
       console.warn('[compose] natural render produced invalid samples, falling back');
     } catch (e) { console.warn('[compose] natural render failed, falling back:', e.message); }
   }
   const legacy = legacyScore(score, engine === 'legacy' && !raw?.lead ? null : arr);
-  return { samples: render(legacy), lead: legacy.lead, engine: 'legacy', arr };
+  return { samples: render(legacy), lead: legacy.lead, style: arr.style, engine: 'legacy', arr };
 }
 
 /** 화면용 곡 정보 (만든 사람에게만 보내므로 입력한 문장 포함). 제목이 없으면 문장을 제목처럼 */

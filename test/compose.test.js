@@ -124,7 +124,18 @@ import { synthesize } from '../server/compose.js';
 test('자연 악기: 편곡 정리·길이 30초~1분·옛 형식 악보도 재생', () => {
   assert.ok(samplesAvailable());
   const bad = normalizeArrangement({ lead: 'violin', harmony: 'x', pattern: 1, drums: 'metal', swing: 9, energy: -3 }, normalizeScore(scoreOf('잔잔')));
-  assert.equal(bad.lead, 'piano'); assert.ok(bad.swing <= 1 && bad.energy >= 1);
+  assert.equal(bad.style, 'gamebgm'); assert.equal(bad.lead, 'musicbox'); assert.ok(bad.swing <= 1 && bad.energy >= 1); // 판단이 어려우면 게임 BGM
+  // 스타일: AI가 고른 값의 빈자리만 스타일 기본 편성으로 채우고, 직접 고른 악기는 그대로
+  const slow = normalizeScore({ ...scoreOf('잔잔'), bpm: 70 }), fast = normalizeScore({ ...scoreOf('신나는'), bpm: 110 });
+  const ac = normalizeArrangement({ style: 'acoustic' }, slow);
+  assert.deepEqual([ac.style, ac.lead, ac.harmony, ac.pattern, ac.color, ac.pad, ac.drums, ac.bass], ['acoustic', 'piano', 'nylon', 'fingerpick', 'none', 'none', 'none', 'none']);
+  assert.equal(normalizeArrangement({ style: 'acoustic' }, fast).drums, 'shaker');
+  const gs = normalizeArrangement({ style: 'gamebgm' }, slow), gf = normalizeArrangement({ style: 'gamebgm' }, fast);
+  assert.deepEqual([gs.lead, gs.harmony, gs.pattern, gs.color, gs.pad], ['musicbox', 'piano', 'arpeggio', 'celesta', 'warmpad']);
+  assert.deepEqual([gf.lead, gf.pattern, gf.bass, gf.drums], ['kalimba', 'bounce', 'bass', 'soft']);
+  assert.equal(normalizeArrangement({ style: 'acoustic', lead: 'musicbox', harmony: 'piano' }, slow).lead, 'musicbox'); // 사용자가 말한 악기 우선
+  assert.equal(normalizeArrangement({ style: 'gamebgm', lead: 'celesta' }, slow).color, 'musicbox');
+  assert.equal(normalizeArrangement({ style: 'rock' }, slow).style, 'gamebgm');
   assert.equal(normalizeArrangement({ lead: 'square' }, normalizeScore(scoreOf('잔잔'))).lead, 'epiano'); // 예전 이름 → 비슷한 악기
   // 긁는 기타 → 한 음씩 튕기기, 4분음표 화음 → 가벼운 쿵-짝, 기타 손가락 연주엔 베이스를 따로 넣지 않음, 패드는 고른 경우에만
   const g = normalizeArrangement({ harmony: 'steel', pattern: 'strum', drums: 'beat' }, normalizeScore(scoreOf('신나는')));
@@ -158,4 +169,13 @@ test('자연 악기: 샘플이 없거나 COMPOSE_ENGINE=legacy면 예전 합성�
     assert.ok(sec >= MIN_SEC && sec <= MAX_SEC);
   } finally { inst.setSampleDir(inst.defaultDir); }
   assert.equal(synthesize(s, raw).engine, 'natural');
+});
+
+test('같은 악보라도 만들 때마다 연주(흔들림·반주 모양)가 새로 정해지고, 프롬프트는 스타일을 한 번의 호출에서 함께 고르게 함', async () => {
+  const raw = { ...scoreOf('잔잔'), style: 'acoustic' }; const s = normalizeScore(raw);
+  const a = synthesize(s, raw, 'natural', 11).samples, b = synthesize(s, raw, 'natural', 12).samples, c = synthesize(s, raw, 'natural', 11).samples;
+  assert.ok(a.some((v, i) => v !== b[i])); assert.deepEqual(a, c);
+  assert.equal(synthesize(s, raw).style, 'acoustic');
+  const { PROMPT } = await import('../server/compose.js');
+  assert.match(PROMPT, /"style":"acoustic\|gamebgm"/); assert.match(PROMPT, /판단하기 어려우면 gamebgm/); assert.match(PROMPT, /매번 새로운 멜로디/);
 });

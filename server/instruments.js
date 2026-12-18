@@ -59,26 +59,41 @@ const pick = (v, list, d) => (list.includes(v) ? v : d);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const GUITARS = ['nylon', 'steel'];
 
-/** AI가 고른 편곡(악기·반주·드럼)을 검사·정리. 빠진 값은 분위기에 맞는 기본값 */
+// 편곡 스타일: AI가 문장 전체의 분위기로 고름 (판단이 어렵거나 값이 없으면 gamebgm)
+//  - acoustic (따뜻한 어쿠스틱): 차분함·감성·따뜻함·위로·추억·편안함 → 부드러운 피아노 + 한 음씩 튕기는 클래식 기타
+//  - gamebgm (감성 게임 BGM): 몽환·아기자기·신남·설렘·동화 → 오르골·첼레스타·칼림바 + 부드러운 피아노, 맑은 건반 장식, 패드·베이스·가벼운 타악기
+// 스타일은 AI가 빠뜨린 값의 기본 편성만 정함. AI가(사용자 요청에 따라) 직접 고른 악기·반주는 그대로 따름
+export const STYLES = ['acoustic', 'gamebgm'];
+export const DEFAULT_STYLE = 'gamebgm';
+function styleDefaults(style, slow) {
+  return style === 'acoustic'
+    ? { lead: 'piano', harmony: 'nylon', pattern: 'fingerpick', color: 'none', pad: 'none', drums: slow ? 'none' : 'shaker', bass: 'none' }
+    : { lead: slow ? 'musicbox' : 'kalimba', harmony: 'piano', pattern: slow ? 'arpeggio' : 'bounce', color: 'celesta', pad: slow ? 'warmpad' : 'none', drums: slow ? 'none' : 'soft', bass: slow ? 'none' : 'bass' };
+}
+
+/** AI가 고른 편곡(스타일·악기·반주·드럼)을 검사·정리. 빠진 값은 스타일과 빠르기에 맞는 기본값 */
 export function normalizeArrangement(raw, score) {
   const s = raw && typeof raw === 'object' ? raw : {};
-  const lead = pick(s.lead, LEAD_INSTRUMENTS, LEGACY_LEAD[s.lead] || 'piano');
-  const harmonyDefault = GUITARS.includes(lead) ? 'nylon' : lead === 'epiano' ? 'epiano' : 'piano';
+  const style = pick(s.style, STYLES, DEFAULT_STYLE);
+  const D = styleDefaults(style, score.bpm < 90);
+  const lead = pick(s.lead, LEAD_INSTRUMENTS, LEGACY_LEAD[s.lead] || D.lead);
+  const harmonyDefault = GUITARS.includes(lead) ? 'nylon' : lead === 'epiano' ? 'epiano' : D.harmony;
   const harmony = pick(s.harmony, HARMONY_INSTRUMENTS, harmonyDefault);
   const isGuitar = GUITARS.includes(harmony);
-  let pattern = pick(s.pattern, PATTERNS, isGuitar ? 'fingerpick' : score.bpm < 84 ? 'arpeggio' : 'broken');
+  let pattern = pick(s.pattern, PATTERNS, isGuitar ? 'fingerpick' : D.pattern);
   if (pattern === 'strum') pattern = isGuitar ? 'fingerpick' : 'arpeggio'; // 긁는 반주 대신 한 음씩 튕기기
   if (pattern === 'pulse') pattern = 'bounce';
   if (pattern === 'fingerpick' && !isGuitar && harmony !== 'harp') pattern = 'arpeggio';
-  const drums = pick(s.drums, DRUM_STYLES, score.bpm >= 92 ? 'shaker' : 'none');
+  const drums = pick(s.drums, DRUM_STYLES, D.drums);
   // 기타 손가락 연주는 엄지가 낮은 음을 맡으니 베이스는 기본으로 빼고, 드럼이 없으면 베이스도 없이
-  const bassDefault = score.bass === 'none' || pattern === 'fingerpick' || drums === 'none' ? 'none' : 'bass';
-  let pad = pick(s.pad, PAD_INSTRUMENTS, 'none'); // 패드는 고른 경우에만 (기본은 비워 둠)
+  const bassDefault = score.bass === 'none' || pattern === 'fingerpick' || drums === 'none' ? 'none' : D.bass;
+  let pad = pick(s.pad, PAD_INSTRUMENTS, harmony === 'none' ? 'none' : D.pad);
   if (harmony === 'strings' && pad === 'strings') pad = 'none';
-  const color = pick(s.color, LEAD_INSTRUMENTS, 'none');
+  let color = pick(s.color, LEAD_INSTRUMENTS, D.color);
+  if (color === lead && !LEAD_INSTRUMENTS.includes(s.color)) color = lead === 'celesta' ? 'musicbox' : 'celesta';
   const energy = clamp(Math.round(Number(s.energy) || (score.bpm >= 108 ? 3 : score.bpm <= 76 ? 2 : 3)), 1, 5);
   return {
-    lead, harmony, pattern, pad, drums, energy,
+    style, lead, harmony, pattern, pad, drums, energy,
     bass: pick(s.bass, BASS_INSTRUMENTS, bassDefault),
     color: color === lead || color === 'strings' ? 'none' : color,
     swing: s.swing === true || Number(s.swing) > 0 ? clamp(Number(s.swing === true ? 0.6 : s.swing), 0, 1) : 0,
@@ -215,7 +230,8 @@ export function renderNatural(score, arr) {
   const { bar, order, seconds } = planNatural(score);
   const step = bar / 16;
   const buf = new Float32Array(Math.ceil((seconds + 2.5) * sr));
-  const seed = [...`${score.title}${score.bpm}${score.key}`].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+  // 연주의 작은 흔들림·반주 모양 선택: 만들 때마다 새 난수(arr.seed), 없으면 악보로 정해지는 값
+  const seed = Number.isInteger(arr.seed) ? arr.seed : [...`${score.title}${score.bpm}${score.key}`].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
   const rand = rng(seed);
   const human = (ms) => (rand() - 0.5) * 2 * ms / 1000; // 타이밍 흔들림
   const swing = arr.swing ? arr.swing * step * 0.42 : 0;
