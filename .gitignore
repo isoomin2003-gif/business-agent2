@@ -21,6 +21,14 @@ data/
 *.sqlite-shm
 uploads/
 
+# 영상 파일 (예시 영상은 빌드·테스트 때 tools/make_sample_videos.py로 생성, 업로드 영상은 DATA_DIR)
+*.mp4
+*.mov
+*.webm
+*.m4v
+*.avi
+*.mkv
+
 # 테스트 산출물
 test-results/
 playwright-report/

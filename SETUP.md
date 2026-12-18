@@ -27,6 +27,30 @@
 
 `.env` 파일, API 키, 시연 키, DB·업로드 영상(`data/`)은 `.gitignore` 로 커밋되지 않습니다.
 
+### 예시 영상 (저장소에 포함하지 않음)
+책장의 ‘예시 일기로 체험’에서 재생하는 예시 영상 3개(`public/media/samples/sample-sunset.mp4`, `sample-rain.mp4`, `sample-fireworks.mp4`)는 **저장소에 커밋하지 않고**, 프로젝트에서 직접 만든 생성 스크립트 `tools/make_sample_videos.py` 로 만듭니다. 표지 그림(`*.jpg`)은 저장소에 그대로 있습니다. `.gitignore` 에 영상 확장자(`*.mp4`, `*.mov`, `*.webm` 등)를 넣어 영상 파일이 커밋되지 않게 했습니다.
+
+- **배포(Render·Fly.io)**: `Dockerfile` 의 첫 단계(`ubuntu:24.04` + python3 + Pillow(`python3-pil`) + ffmpeg)에서 영상을 만들고, 최종 이미지에는 만든 mp4만 복사합니다. 따로 할 일은 없습니다.
+- **로컬 실행·테스트**에 필요한 프로그램: **Python 3**, **Pillow**, **ffmpeg** (Node.js 22.13 이상은 기존과 같음)
+  - macOS: `brew install python ffmpeg` → `pip3 install Pillow`
+  - Ubuntu/Debian: `sudo apt install python3 python3-pip ffmpeg` → `pip3 install Pillow`
+  - Windows: Python(python.org)과 ffmpeg(`winget install Gyan.FFmpeg`) 설치 → `pip install Pillow`
+- **로컬 실행 순서**
+
+```bash
+npm install
+```
+```bash
+npm run samples
+```
+```bash
+npm start
+```
+
+  - `npm run samples` 는 예시 영상 3개만 만듭니다(몇 초). 생략해도 `npm start`·`npm run dev` 전에 영상이 없으면 자동으로 만들고, 만들 수 없으면 안내만 띄운 채 서버는 그대로 켜집니다(예시 일기의 영상만 재생되지 않음).
+  - `npm test` 전에도 영상이 없으면 자동으로 만들고, 만들 수 없으면 설치 안내를 보여 주고 멈춥니다(영상 관련 테스트가 이 파일을 씀).
+  - 표지 그림까지 다시 만들려면 `python3 tools/make_sample_videos.py` (옵션 없이) 를 실행합니다.
+
 ### 데이터베이스·영상 저장소 초기 설정
 - **로컬**: 별도 설치가 필요 없습니다. 서버가 시작될 때 `DATA_DIR` 아래에 `haru.sqlite`, `videos/`, `tmp/` 를 만들고 마이그레이션을 적용합니다.
 - **배포(Supabase)**: Supabase 프로젝트만 만들고 위 세 값(`DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`)을 Render Environment에 넣으면 됩니다. 서버가 시작할 때 `haru` 스키마의 표(RLS 켜짐)와 비공개 버킷 `diary-videos` 를 직접 만듭니다. SQL을 따로 실행할 필요가 없습니다.

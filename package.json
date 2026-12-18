@@ -4,9 +4,13 @@
   "description": "하루 한 장 — 영상 다이어리와 함께 쉬는 옥상·공원",
   "main": "server/index.js",
   "scripts": {
+    "samples": "python3 tools/make_sample_videos.py --skip-posters",
+    "prestart": "node tools/ensure_sample_videos.mjs --optional",
     "start": "node --no-warnings=ExperimentalWarning server/index.js",
+    "predev": "node tools/ensure_sample_videos.mjs --optional",
     "dev": "node --watch --no-warnings=ExperimentalWarning server/index.js",
     "migrate": "node --no-warnings=ExperimentalWarning server/migrate.js",
+    "pretest": "node tools/ensure_sample_videos.mjs",
     "test": "node --no-warnings=ExperimentalWarning --test --test-concurrency=1 test/*.test.js"
   },
   "license": "MIT",

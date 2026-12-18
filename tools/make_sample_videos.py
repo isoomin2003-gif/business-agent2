@@ -1,12 +1,16 @@
 """프로젝트 자체 제작 샘플 영상 생성 스크립트 (CC0로 배포).
 픽셀 아트 프레임을 Pillow로 그린 뒤 ffmpeg(libx264)로 mp4로 인코딩합니다.
-사용법: python3 tools/make_sample_videos.py  (ffmpeg, Pillow 필요)
+영상(mp4)은 저장소에 커밋하지 않고, Docker 빌드와 `npm test`·`npm start` 전에 이 스크립트로 만듭니다.
+사용법: python3 tools/make_sample_videos.py [--skip-posters]  (ffmpeg, Pillow 필요)
+  --skip-posters: 저장소에 커밋된 표지 그림(jpg)은 그대로 두고 영상만 만듦
 """
-import math, os, random, subprocess, tempfile
+import math, os, random, subprocess, sys, tempfile
 from PIL import Image, ImageDraw
 
 W, H, FPS, SEC, SCALE = 160, 90, 12, 6, 4
 OUT = os.path.join(os.path.dirname(__file__), '..', 'public', 'media', 'samples')
+POSTERS = '--skip-posters' not in sys.argv[1:]
+os.makedirs(OUT, exist_ok=True)
 
 def lerp(a, b, t): return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
 
@@ -81,5 +85,6 @@ for name, fn in [('sample-sunset', sunset), ('sample-rain', rain), ('sample-fire
         out = os.path.abspath(f'{OUT}/{name}.mp4')
         subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-framerate', str(FPS), '-i', f'{tmp}/%04d.png',
                         '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '28', '-movflags', '+faststart', out], check=True)
-        subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', out, '-vframes', '1', '-ss', '2', out.replace('.mp4', '.jpg')], check=True)
+        if POSTERS:
+            subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', out, '-vframes', '1', '-ss', '2', out.replace('.mp4', '.jpg')], check=True)
         print('wrote', out)
