@@ -562,6 +562,215 @@
     "offset": 0,
     "length": 30805
    }
+  ],
+  "celesta": [
+   {
+    "midi": 60,
+    "offset": 0,
+    "length": 52833
+   },
+   {
+    "midi": 66,
+    "offset": 52833,
+    "length": 52066
+   },
+   {
+    "midi": 72,
+    "offset": 104899,
+    "length": 50697
+   },
+   {
+    "midi": 78,
+    "offset": 155596,
+    "length": 47090
+   },
+   {
+    "midi": 84,
+    "offset": 202686,
+    "length": 43893
+   },
+   {
+    "midi": 90,
+    "offset": 246579,
+    "length": 40640
+   },
+   {
+    "midi": 96,
+    "offset": 287219,
+    "length": 33347
+   }
+  ],
+  "vibes": [
+   {
+    "midi": 53,
+    "offset": 0,
+    "length": 57736
+   },
+   {
+    "midi": 59,
+    "offset": 57736,
+    "length": 56965
+   },
+   {
+    "midi": 65,
+    "offset": 114701,
+    "length": 55324
+   },
+   {
+    "midi": 71,
+    "offset": 170025,
+    "length": 56050
+   },
+   {
+    "midi": 77,
+    "offset": 226075,
+    "length": 55882
+   },
+   {
+    "midi": 83,
+    "offset": 281957,
+    "length": 52897
+   },
+   {
+    "midi": 89,
+    "offset": 334854,
+    "length": 38393
+   }
+  ],
+  "kalimba": [
+   {
+    "midi": 60,
+    "offset": 0,
+    "length": 18502
+   },
+   {
+    "midi": 66,
+    "offset": 18502,
+    "length": 21793
+   },
+   {
+    "midi": 72,
+    "offset": 40295,
+    "length": 22060
+   },
+   {
+    "midi": 78,
+    "offset": 62355,
+    "length": 23115
+   },
+   {
+    "midi": 84,
+    "offset": 85470,
+    "length": 22373
+   },
+   {
+    "midi": 90,
+    "offset": 107843,
+    "length": 25317
+   }
+  ],
+  "marimba": [
+   {
+    "midi": 48,
+    "offset": 0,
+    "length": 29462
+   },
+   {
+    "midi": 54,
+    "offset": 29462,
+    "length": 28227
+   },
+   {
+    "midi": 60,
+    "offset": 57689,
+    "length": 23420
+   },
+   {
+    "midi": 66,
+    "offset": 81109,
+    "length": 20974
+   },
+   {
+    "midi": 72,
+    "offset": 102083,
+    "length": 18051
+   },
+   {
+    "midi": 78,
+    "offset": 120134,
+    "length": 15720
+   },
+   {
+    "midi": 84,
+    "offset": 135854,
+    "length": 14326
+   },
+   {
+    "midi": 90,
+    "offset": 150180,
+    "length": 11340
+   }
+  ],
+  "warmpad": [
+   {
+    "midi": 36,
+    "offset": 0,
+    "length": 100713
+   },
+   {
+    "midi": 42,
+    "offset": 100713,
+    "length": 100894
+   },
+   {
+    "midi": 48,
+    "offset": 201607,
+    "length": 100868
+   },
+   {
+    "midi": 54,
+    "offset": 302475,
+    "length": 100897
+   },
+   {
+    "midi": 60,
+    "offset": 403372,
+    "length": 100864
+   },
+   {
+    "midi": 66,
+    "offset": 504236,
+    "length": 100949
+   },
+   {
+    "midi": 72,
+    "offset": 605185,
+    "length": 100998
+   },
+   {
+    "midi": 78,
+    "offset": 706183,
+    "length": 101049
+   },
+   {
+    "midi": 84,
+    "offset": 807232,
+    "length": 101087
+   }
+  ],
+  "drum-wood": [
+   {
+    "midi": 77,
+    "offset": 0,
+    "length": 6502
+   }
+  ],
+  "drum-claves": [
+   {
+    "midi": 75,
+    "offset": 0,
+    "length": 2152
+   }
   ]
  }
 }

@@ -126,8 +126,15 @@ test('자연 악기: 편곡 정리·길이 30초~1분·옛 형식 악보도 재�
   const bad = normalizeArrangement({ lead: 'violin', harmony: 'x', pattern: 1, drums: 'metal', swing: 9, energy: -3 }, normalizeScore(scoreOf('잔잔')));
   assert.equal(bad.lead, 'piano'); assert.ok(bad.swing <= 1 && bad.energy >= 1);
   assert.equal(normalizeArrangement({ lead: 'square' }, normalizeScore(scoreOf('잔잔'))).lead, 'epiano'); // 예전 이름 → 비슷한 악기
+  // 긁는 기타 → 한 음씩 튕기기, 4분음표 화음 → 가벼운 쿵-짝, 기타 손가락 연주엔 베이스를 따로 넣지 않음, 패드는 고른 경우에만
+  const g = normalizeArrangement({ harmony: 'steel', pattern: 'strum', drums: 'beat' }, normalizeScore(scoreOf('신나는')));
+  assert.equal(g.pattern, 'fingerpick'); assert.equal(g.bass, 'none'); assert.equal(g.pad, 'none');
+  assert.equal(normalizeArrangement({ pattern: 'pulse' }, normalizeScore(scoreOf('신나는'))).pattern, 'bounce');
+  assert.equal(normalizeArrangement({ harmony: 'piano', pattern: 'fingerpick' }, normalizeScore(scoreOf('잔잔'))).pattern, 'arpeggio');
   for (const bpm of [60, 68, 80, 96, 116, 140]) {
-    for (const extra of [{}, { lead: 'flute', harmony: 'strings', pattern: 'sustain', drums: 'brush' }, { lead: 'steel', pattern: 'strum', drums: 'beat', energy: 5 }]) {
+    for (const extra of [{}, { lead: 'flute', harmony: 'strings', pattern: 'sustain', drums: 'brush' }, { lead: 'steel', pattern: 'strum', drums: 'beat', energy: 5 },
+      { lead: 'musicbox', color: 'celesta', harmony: 'piano', pattern: 'arpeggio', pad: 'warmpad', sevenths: true }, { lead: 'kalimba', harmony: 'marimba', pattern: 'bounce', bass: 'bass', drums: 'shaker' },
+      { lead: 'vibes', harmony: 'epiano', pattern: 'offbeat', bass: 'bass', drums: 'lofi', swing: 0.5 }]) {
       const raw = { ...scoreOf('잔잔'), bpm, ...extra };
       const s = normalizeScore(raw);
       const out = synthesize(s, raw);
